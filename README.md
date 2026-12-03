@@ -63,3 +63,36 @@ The contract is never public: the server has no route for it (covered by a test)
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
 - **Multi-user** — invite members by email; shared realtime board
+
+## Create tasks from an MCP client
+
+Run `pnpm install` in the repository and have a running Project Manager instance.
+Use a login token from the `token` field returned by `POST /api/auth/login`
+with your account email and password. Store it in your MCP client's secret or
+environment configuration and refresh it by signing in again when it expires.
+
+Configure a local stdio server in your MCP client using this example.
+
+```json
+{
+  "mcpServers": {
+    "project-manager": {
+      "command": "node",
+      "args": ["/absolute/path/to/Project-Manager/packages/mcp/server.ts"],
+      "env": {
+        "PROJECT_MANAGER_URL": "http://localhost:8080",
+        "PROJECT_MANAGER_TOKEN": "<login token>"
+      }
+    }
+  }
+}
+```
+
+Set `PROJECT_MANAGER_URL` to the origin that serves the API. Use the HTTPS
+origin for a deployed instance.
+
+Call `list_task_destinations` to get your project IDs, then call it with
+`project_id` to get that board's column IDs. Call `create_task` with
+`project_id`, `column_id`, and `title`. You can also pass `description` and
+`priority` (`low`, `medium`, `high`, or `urgent`). The result includes the ID
+and number of the created task.
