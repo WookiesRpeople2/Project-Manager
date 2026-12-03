@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod commits;
+pub mod discord_interactions;
 pub mod discord_oauth;
 pub mod doc_attachments;
 pub mod documents;

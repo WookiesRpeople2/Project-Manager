@@ -36,6 +36,7 @@ utoipa-axum = "0.3"
 axum_typed_multipart = { version = "0.17", default-features = false, features = ["uuid_1"] }
 sha2 = "0.11.1"
 hex = "0.4.3"
+ring = "0.17"
 askama = "0.16.1"
 
 aes-gcm = "0.10.3"

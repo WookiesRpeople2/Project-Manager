@@ -10,6 +10,7 @@ pub struct DiscordBot {
     http: reqwest::Client,
     token: String,
     pub client_id: String,
+    interactions_key: Option<[u8; 32]>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,11 +64,73 @@ impl DiscordBot {
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())?;
+        let interactions_key = std::env::var("DISCORD_INTERACTIONS_PUBLIC_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .and_then(|value| {
+                match hex::decode(value.trim())
+                    .ok()
+                    .and_then(|key| key.try_into().ok())
+                {
+                    Some(key) => Some(key),
+                    None => {
+                        tracing::warn!(
+                            "DISCORD_INTERACTIONS_PUBLIC_KEY must contain a 32-byte hex key"
+                        );
+                        None
+                    }
+                }
+            });
         Some(Self {
             http: reqwest::Client::new(),
             token,
             client_id,
+            interactions_key,
         })
+    }
+
+    pub fn interactions_key(&self) -> Option<&[u8; 32]> {
+        self.interactions_key.as_ref()
+    }
+
+    pub async fn register_task_commands(&self, commands: &[serde_json::Value]) -> AppResult<()> {
+        for command in commands {
+            self.http
+                .post(format!("{API}/applications/{}/commands", self.client_id))
+                .header("Authorization", format!("Bot {}", self.token))
+                .timeout(std::time::Duration::from_secs(10))
+                .json(command)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(|error| {
+                    AppError::Internal(format!(
+                        "Discord could not register {}: {error}",
+                        command["name"]
+                    ))
+                })?;
+        }
+        Ok(())
+    }
+
+    pub async fn complete_task_command(&self, token: &str, content: &str) -> AppResult<()> {
+        self.http
+            .patch(format!(
+                "{API}/webhooks/{}/{token}/messages/@original",
+                self.client_id
+            ))
+            .timeout(std::time::Duration::from_secs(10))
+            .json(&serde_json::json!({"content": content, "allowed_mentions":{"parse":[]}}))
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| {
+                AppError::Internal(format!(
+                    "Discord could not send the task reply: {}",
+                    error.without_url()
+                ))
+            })?;
+        Ok(())
     }
 
     pub fn invite_url(&self) -> String {

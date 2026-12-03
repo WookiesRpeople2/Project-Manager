@@ -145,7 +145,16 @@ pub async fn create_task(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateTaskRequest>,
 ) -> AppResult<Json<Task>> {
-    require_member(&state, project_id, user.id).await?;
+    create(&state, user.id, project_id, body).await.map(Json)
+}
+
+pub(crate) async fn create(
+    state: &AppState,
+    user_id: Uuid,
+    project_id: Uuid,
+    body: CreateTaskRequest,
+) -> AppResult<Task> {
+    require_member(state, project_id, user_id).await?;
     let title = body.title.trim();
     if title.is_empty() {
         return Err(AppError::BadRequest("title required".into()));
@@ -160,9 +169,9 @@ pub async fn create_task(
         return Err(AppError::BadRequest("invalid column".into()));
     }
     let feature_ids = body.feature_ids.unwrap_or_default();
-    ensure_features(&state, project_id, &feature_ids).await?;
-    ensure_assignee(&state, project_id, body.assignee_id).await?;
-    ensure_sprint(&state, project_id, body.sprint_id).await?;
+    ensure_features(state, project_id, &feature_ids).await?;
+    ensure_assignee(state, project_id, body.assignee_id).await?;
+    ensure_sprint(state, project_id, body.sprint_id).await?;
     let max: (Option<f64>,) =
         sqlx::query_as("SELECT MAX(position) FROM tasks WHERE column_id = $1")
             .bind(body.column_id)
@@ -186,11 +195,11 @@ pub async fn create_task(
     .fetch_one(&state.db)
     .await?;
 
-    replace_task_features(&state, inserted.id, &feature_ids).await?;
-    let task = fetch_task(&state, project_id, inserted.id).await?;
+    replace_task_features(state, inserted.id, &feature_ids).await?;
+    let task = fetch_task(state, project_id, inserted.id).await?;
 
     state.broadcast(project_id, ProjectEvent::TaskCreated { task: task.clone() });
-    Ok(Json(task))
+    Ok(task)
 }
 
 #[utoipa::path(
@@ -218,54 +227,58 @@ pub async fn update_task(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateTaskRequest>,
 ) -> AppResult<Json<Task>> {
-    require_member(&state, project_id, user.id).await?;
-    let mut existing = fetch_task(&state, project_id, task_id).await?;
+    update(&state, user.id, project_id, task_id, body)
+        .await
+        .map(Json)
+}
 
-    let title = body.title.unwrap_or(existing.title.clone());
-    let description = body.description.unwrap_or(existing.description.clone());
-    let priority = body.priority.unwrap_or(existing.priority);
-    let column_id = body.column_id.unwrap_or(existing.column_id);
-    let spec = body.spec.unwrap_or_else(|| existing.spec.clone());
-    let assignee_id = match body.assignee_id {
-        Some(v) => v,
-        None => existing.assignee_id,
-    };
-    let sprint_id = match body.sprint_id {
-        Some(v) => v,
-        None => existing.sprint_id,
-    };
-    ensure_assignee(&state, project_id, assignee_id).await?;
-    ensure_sprint(&state, project_id, sprint_id).await?;
+pub(crate) async fn update(
+    state: &AppState,
+    user_id: Uuid,
+    project_id: Uuid,
+    task_id: Uuid,
+    body: UpdateTaskRequest,
+) -> AppResult<Task> {
+    require_member(state, project_id, user_id).await?;
+    ensure_assignee(state, project_id, body.assignee_id.flatten()).await?;
+    ensure_sprint(state, project_id, body.sprint_id.flatten()).await?;
+    if let Some(feature_ids) = &body.feature_ids {
+        ensure_features(state, project_id, feature_ids).await?;
+    }
 
-    let column_changed = column_id != existing.column_id;
-    sqlx::query(
-        "UPDATE tasks SET title = $3, description = $4, priority = $5, column_id = $6,
-            spec = $7, assignee_id = $8, sprint_id = $9, updated_at = NOW(),
-            column_entered_at = CASE WHEN $10 THEN NOW() ELSE column_entered_at END
+    let updated = sqlx::query(
+        "UPDATE tasks SET title = COALESCE($3, title), description = COALESCE($4, description),
+            priority = COALESCE($5, priority), column_id = COALESCE($6, column_id),
+            spec = COALESCE($7, spec), updated_at = NOW(),
+            assignee_id = CASE WHEN $8 THEN $9 ELSE assignee_id END,
+            sprint_id = CASE WHEN $10 THEN $11 ELSE sprint_id END,
+            column_entered_at = CASE WHEN $6 IS NOT NULL AND column_id IS DISTINCT FROM $6
+                                     THEN NOW() ELSE column_entered_at END
          WHERE id = $1 AND project_id = $2",
     )
     .bind(task_id)
     .bind(project_id)
-    .bind(title)
-    .bind(description)
-    .bind(priority)
-    .bind(column_id)
-    .bind(sqlx::types::Json(spec))
-    .bind(assignee_id)
-    .bind(sprint_id)
-    .bind(column_changed)
+    .bind(body.title)
+    .bind(body.description)
+    .bind(body.priority)
+    .bind(body.column_id)
+    .bind(body.spec.map(sqlx::types::Json))
+    .bind(body.assignee_id.is_some())
+    .bind(body.assignee_id.flatten())
+    .bind(body.sprint_id.is_some())
+    .bind(body.sprint_id.flatten())
     .execute(&state.db)
     .await?;
-
+    if updated.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
     if let Some(feature_ids) = body.feature_ids {
-        ensure_features(&state, project_id, &feature_ids).await?;
-        replace_task_features(&state, task_id, &feature_ids).await?;
-        existing.feature_ids = feature_ids;
+        replace_task_features(state, task_id, &feature_ids).await?;
     }
 
-    let task = fetch_task(&state, project_id, task_id).await?;
+    let task = fetch_task(state, project_id, task_id).await?;
     state.broadcast(project_id, ProjectEvent::TaskUpdated { task: task.clone() });
-    Ok(Json(task))
+    Ok(task)
 }
 
 #[utoipa::path(
@@ -279,10 +292,30 @@ pub async fn move_task(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<MoveTaskRequest>,
 ) -> AppResult<Json<Task>> {
-    require_member(&state, project_id, user.id).await?;
+    move_to_column(
+        &state,
+        user.id,
+        project_id,
+        task_id,
+        body.column_id,
+        Some(body.position),
+    )
+    .await
+    .map(Json)
+}
+
+pub(crate) async fn move_to_column(
+    state: &AppState,
+    user_id: Uuid,
+    project_id: Uuid,
+    task_id: Uuid,
+    column_id: Uuid,
+    position: Option<f64>,
+) -> AppResult<Task> {
+    require_member(state, project_id, user_id).await?;
     let col: Option<(Uuid,)> =
         sqlx::query_as("SELECT id FROM board_columns WHERE id = $1 AND project_id = $2")
-            .bind(body.column_id)
+            .bind(column_id)
             .bind(project_id)
             .fetch_optional(&state.db)
             .await?;
@@ -290,20 +323,22 @@ pub async fn move_task(
         return Err(AppError::BadRequest("invalid column".into()));
     }
     sqlx::query(
-        "UPDATE tasks SET column_id = $3, position = $4, updated_at = NOW(),
+        "UPDATE tasks SET column_id = $3,
+            position = COALESCE($4, (SELECT MAX(position) FROM tasks WHERE column_id = $3) + 1, 0),
+            updated_at = NOW(),
             column_entered_at = CASE WHEN column_id IS DISTINCT FROM $3 THEN NOW() ELSE column_entered_at END
          WHERE id = $1 AND project_id = $2",
     )
     .bind(task_id)
     .bind(project_id)
-    .bind(body.column_id)
-    .bind(body.position)
+    .bind(column_id)
+    .bind(position)
     .execute(&state.db)
     .await?;
 
-    let task = fetch_task(&state, project_id, task_id).await?;
+    let task = fetch_task(state, project_id, task_id).await?;
     state.broadcast(project_id, ProjectEvent::TaskMoved { task: task.clone() });
-    Ok(Json(task))
+    Ok(task)
 }
 
 #[utoipa::path(

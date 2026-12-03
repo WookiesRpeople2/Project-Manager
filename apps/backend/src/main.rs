@@ -7,6 +7,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
     migrations, router,
+    routes::discord_interactions::task_commands,
     services::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, notifications,
         secret_box::SecretBox,
@@ -96,6 +97,17 @@ async fn main() -> anyhow::Result<()> {
         hubs: Arc::new(DashMap::new()),
     };
     notifications::spawn(state.clone());
+    if let Some(bot) = state
+        .discord
+        .clone()
+        .filter(|bot| bot.interactions_key().is_some())
+    {
+        tokio::spawn(async move {
+            if let Err(error) = bot.register_task_commands(&task_commands()).await {
+                tracing::warn!("{error}");
+            }
+        });
+    }
 
     let cors = CorsLayer::new()
         .allow_origin(origin.parse::<axum::http::HeaderValue>()?)
