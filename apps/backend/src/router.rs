@@ -1,4 +1,8 @@
-use axum::{extract::DefaultBodyLimit, routing::get, Router};
+use axum::{
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+    Router,
+};
 use utoipa::{openapi::OpenApi as OpenApiDocument, OpenApi as _};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -154,6 +158,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
 pub fn app() -> Router<AppState> {
     let (router, _contract) = documented_routes().split_for_parts();
     router
+        .route(
+            "/api/discord/interactions",
+            post(routes::discord_interactions::interact).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         .route("/api/health", get(|| async { "ok" }))
         .route("/ws/projects/{project_id}", get(ws::ws_handler))
 }
