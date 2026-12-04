@@ -11,7 +11,7 @@ use project_manager::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    repositories::{notifications::PgNotificationRepository, oauth::PgOAuthRepository},
+    repositories::{http::oauth::PgOAuthRepository, notifications::PgNotificationRepository},
     services::{
         notifications::{email::EmailChannel, settings::AlertSettings, worker},
         oauth::OAuth,

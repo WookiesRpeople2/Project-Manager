@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use crate::{
-    repositories::notifications::{
+    repositories::discord::notifications::{
         DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
     },
     vocabulary::DiscordTargetKind,

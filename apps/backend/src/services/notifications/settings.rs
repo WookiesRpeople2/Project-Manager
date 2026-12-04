@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::{
     error::{AppError, AppResult},
     models::StalledTaskAlerts,
-    repositories::notifications::AlertSettingsRepository,
+    repositories::http::alert_settings::AlertSettingsRepository,
     vocabulary::MemberRole,
 };
 

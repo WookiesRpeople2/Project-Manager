@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     error::{AppError, AppResult},
     models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
-    repositories::oauth::{
+    repositories::http::oauth::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
     services::notifications::hash_token,

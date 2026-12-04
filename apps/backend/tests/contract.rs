@@ -32,7 +32,7 @@ fn offline_state() -> AppState {
         ),
         alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
         oauth: project_manager::services::oauth::OAuth::new(
-            project_manager::repositories::oauth::PgOAuthRepository::new(db.clone()),
+            project_manager::repositories::http::oauth::PgOAuthRepository::new(db.clone()),
             "http://localhost",
         ),
         db,
@@ -265,7 +265,7 @@ struct AlertSettingsFixture {
 }
 
 #[async_trait::async_trait]
-impl project_manager::repositories::notifications::AlertSettingsRepository
+impl project_manager::repositories::http::alert_settings::AlertSettingsRepository
     for AlertSettingsFixture
 {
     async fn member_role(

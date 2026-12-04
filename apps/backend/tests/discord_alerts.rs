@@ -8,8 +8,11 @@ use std::{
 
 use chrono::NaiveDate;
 use project_manager::{
-    repositories::notifications::{
-        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask, SprintEndingEvent,
+    repositories::{
+        discord::notifications::{
+            DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
+        },
+        notifications::SprintEndingEvent,
     },
     services::notifications::discord::{dispatch_sprint_reminders, DiscordDelivery},
     vocabulary::DiscordTargetKind,

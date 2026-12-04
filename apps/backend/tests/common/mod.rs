@@ -12,10 +12,10 @@ use project_manager::{
     models::ConnectedApp,
     platform::files::ObjectStore,
     repositories::{
-        notifications::PgNotificationRepository,
-        oauth::{
+        http::oauth::{
             AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
         },
+        notifications::PgNotificationRepository,
     },
     services::{notifications::settings::AlertSettings, oauth::OAuth},
 };
