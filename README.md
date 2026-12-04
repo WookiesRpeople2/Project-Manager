@@ -74,12 +74,10 @@ On startup, the backend replaces the application’s global commands with `/task
 Install the bot in your server using its Project Manager integration invite.
 
 In Project Manager, connect your Discord account and join the project you want
-to update. Use the project ID from its board URL, the column name shown on the
-board, and the task number shown on a card.
+to update. Type `/task` in Discord and select an action. Choose a project by name
+first, then use Discord's suggestions to select a column or find a task by title
+or number.
 
-- `/task create project:<id> column:<name> title:<title>` adds a task to the end of the column in the active sprint. A description is optional.
-- `/task edit project:<id> task:<number>` updates the title, description, or both.
-- `/task move project:<id> task:<number> column:<name>` moves the task to the end of the destination column.
-
-If a column name is ambiguous, use its column ID from
-`GET /api/projects/<project-id>`.
+- `/task create` adds a task to the end of the selected column in the active sprint. Enter a title and an optional description.
+- `/task edit` updates the selected task's title, description, or both.
+- `/task move` moves the selected task to the end of the destination column.
