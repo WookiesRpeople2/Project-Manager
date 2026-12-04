@@ -94,22 +94,19 @@ impl DiscordBot {
     }
 
     pub async fn register_task_commands(&self, commands: &[serde_json::Value]) -> AppResult<()> {
-        for command in commands {
-            self.http
-                .post(format!("{API}/applications/{}/commands", self.client_id))
-                .header("Authorization", format!("Bot {}", self.token))
-                .timeout(std::time::Duration::from_secs(10))
-                .json(command)
-                .send()
-                .await
-                .and_then(reqwest::Response::error_for_status)
-                .map_err(|error| {
-                    AppError::Internal(format!(
-                        "Discord could not register {}: {error}",
-                        command["name"]
-                    ))
-                })?;
-        }
+        self.http
+            .put(format!("{API}/applications/{}/commands", self.client_id))
+            .header("Authorization", format!("Bot {}", self.token))
+            .timeout(std::time::Duration::from_secs(10))
+            .json(commands)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|error| {
+                AppError::Internal(format!(
+                    "Discord could not register application commands: {error}"
+                ))
+            })?;
         Ok(())
     }
 
