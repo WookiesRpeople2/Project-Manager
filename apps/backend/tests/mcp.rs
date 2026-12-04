@@ -7,8 +7,8 @@ use axum::{
 use project_manager::{
     http::{auth, router, state::AppState},
     platform::files::ObjectStore,
-    repositories::notifications::PgNotificationRepository,
-    services::notifications::settings::AlertSettings,
+    repositories::{notifications::PgNotificationRepository, tasks::PgTaskRepository},
+    services::{notifications::settings::AlertSettings, tasks::Tasks},
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -20,9 +20,10 @@ fn offline_state() -> AppState {
         .region(aws_sdk_s3::config::Region::new("test"))
         .build();
     let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
+    let events = project_manager::events::ProjectEvents::default();
     AppState {
-        events: Default::default(),
-        tasks: project_manager::services::tasks::Tasks::new(db.clone(), Default::default()),
+        tasks: Tasks::new(PgTaskRepository::new(db.clone()), events.clone()),
+        events,
         alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
         db,
         jwt_secret: "test".into(),
