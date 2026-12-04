@@ -36,7 +36,6 @@ pub struct AppState {
     pub github_client_id: Option<String>,
     pub github_client_secret: Option<String>,
     pub github_callback_url: String,
-    pub github_token: Option<String>,
     pub email: Option<EmailClient>,
     pub discord: Option<DiscordBot>,
     pub discord_client_secret: Option<String>,

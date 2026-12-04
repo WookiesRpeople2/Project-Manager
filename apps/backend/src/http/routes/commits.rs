@@ -49,14 +49,7 @@ pub async fn sync_commits(
     require_member(&state, project_id, user.id).await?;
     let user_token = account::user_token(&state.db, user.id).await?;
     Ok(Json(
-        commits::sync(
-            &state.db,
-            &state.events,
-            project_id,
-            user_token.as_deref(),
-            state.github_token.as_deref(),
-        )
-        .await?,
+        commits::sync(&state.db, &state.events, project_id, user_token.as_deref()).await?,
     ))
 }
 

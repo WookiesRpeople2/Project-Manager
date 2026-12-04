@@ -74,7 +74,6 @@ pub async fn sync(
     events: &ProjectEvents,
     project_id: Uuid,
     user_token: Option<&str>,
-    fallback_token: Option<&str>,
 ) -> AppResult<SyncCommitsResponse> {
     let repos = repos::all(db, project_id).await?;
     if repos.is_empty() {
@@ -92,13 +91,7 @@ pub async fn sync(
                     errors.push(format!("{}: missing github_repo", repo.id));
                     continue;
                 };
-                let token = repo
-                    .github_token
-                    .as_deref()
-                    .filter(|t| !t.is_empty())
-                    .or(user_token)
-                    .or(fallback_token);
-                client::fetch_commits(&name, token).await
+                client::fetch_commits(&name, user_token).await
             }
             RepoKind::Local => {
                 let Some(path) = repo.local_path.filter(|p| !p.is_empty()) else {

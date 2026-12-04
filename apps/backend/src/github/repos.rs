@@ -14,10 +14,6 @@ use crate::http::{
 impl From<repos::Model> for ProjectRepo {
     fn from(row: repos::Model) -> Self {
         Self {
-            has_token: row
-                .github_token
-                .as_deref()
-                .is_some_and(|token| !token.trim().is_empty()),
             id: row.id,
             project_id: row.project_id,
             name: row.name,
@@ -41,7 +37,7 @@ pub async fn list(db: &impl ConnectionTrait, project_id: Uuid) -> AppResult<Vec<
         .collect())
 }
 
-pub(crate) async fn all(
+pub(super) async fn all(
     db: &impl ConnectionTrait,
     project_id: Uuid,
 ) -> AppResult<Vec<repos::Model>> {
@@ -62,17 +58,16 @@ pub async fn create(
         return Err(AppError::BadRequest("name required".into()));
     }
 
-    let (github_repo, github_token, local_path) = match body.kind {
+    let (github_repo, local_path) = match body.kind {
         RepoKind::Github => {
             let repo = non_empty(body.github_repo.as_deref())
                 .ok_or_else(|| AppError::BadRequest("github_repo required".into()))?;
-            let token = non_empty(body.github_token.as_deref()).map(str::to_string);
-            (Some(repo.to_string()), token, None)
+            (Some(repo.to_owned()), None)
         }
         RepoKind::Local => {
             let path = non_empty(body.local_path.as_deref())
                 .ok_or_else(|| AppError::BadRequest("local_path required".into()))?;
-            (None, None, Some(path.to_string()))
+            (None, Some(path.to_owned()))
         }
     };
 
@@ -81,7 +76,6 @@ pub async fn create(
         name: Set(name.to_owned()),
         kind: Set(body.kind),
         github_repo: Set(github_repo),
-        github_token: Set(github_token),
         local_path: Set(local_path),
         ..Default::default()
     }
@@ -105,8 +99,6 @@ pub async fn update(
     let name = non_empty(body.name.as_deref());
     let github_repo = non_empty(body.github_repo.as_deref());
     let local_path = non_empty(body.local_path.as_deref());
-    let clear_token = body.clear_token.unwrap_or(false);
-    let new_token = non_empty(body.github_token.as_deref());
 
     if existing.kind == RepoKind::Github && github_repo.is_none() && body.github_repo.is_some() {
         return Err(AppError::BadRequest("github_repo cannot be empty".into()));
@@ -124,11 +116,6 @@ pub async fn update(
         RepoKind::Github => {
             if let Some(github_repo) = github_repo {
                 repo.github_repo = Set(Some(github_repo.to_owned()));
-            }
-            if clear_token {
-                repo.github_token = Set(None);
-            } else if let Some(token) = new_token {
-                repo.github_token = Set(Some(token.to_owned()));
             }
         }
         RepoKind::Local => {

@@ -47,7 +47,6 @@ async fn main() -> anyhow::Result<()> {
     let github_callback_url = env::or("GITHUB_CALLBACK_URL", || {
         format!("{}/api/auth/github/callback", origin.trim_end_matches('/'))
     });
-    let github_token = env::optional("GITHUB_TOKEN");
     let email = EmailClient::from_env();
     if email.is_none() {
         tracing::warn!("RESEND_API_KEY not set; outbound email is disabled");
@@ -112,7 +111,6 @@ async fn main() -> anyhow::Result<()> {
         github_client_id,
         github_client_secret,
         github_callback_url,
-        github_token,
         email,
         discord,
         discord_client_secret,

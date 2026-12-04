@@ -15,8 +15,6 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub github_repo: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
-    pub github_token: Option<String>,
-    #[sea_orm(column_type = "Text", nullable)]
     pub local_path: Option<String>,
     pub created_at: DateTimeUtc,
 }

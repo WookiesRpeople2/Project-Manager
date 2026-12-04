@@ -4688,12 +4688,6 @@
               "null"
             ]
           },
-          "github_token": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "kind": {
             "$ref": "#/components/schemas/RepoKind"
           },
@@ -6241,8 +6235,7 @@
           "kind",
           "github_repo",
           "local_path",
-          "created_at",
-          "has_token"
+          "created_at"
         ],
         "properties": {
           "created_at": {
@@ -6254,9 +6247,6 @@
               "string",
               "null"
             ]
-          },
-          "has_token": {
-            "type": "boolean"
           },
           "id": {
             "type": "string",
@@ -6974,19 +6964,7 @@
       "UpdateRepoRequest": {
         "type": "object",
         "properties": {
-          "clear_token": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
           "github_repo": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "github_token": {
             "type": [
               "string",
               "null"

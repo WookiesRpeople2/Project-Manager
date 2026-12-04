@@ -66,7 +66,6 @@ pub struct ProjectRepo {
     #[schema(required = true)]
     pub local_path: Option<String>,
     pub created_at: DateTime<Utc>,
-    pub has_token: bool,
 }
 
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
@@ -326,7 +325,6 @@ pub struct CreateRepoRequest {
     pub name: String,
     pub kind: RepoKind,
     pub github_repo: Option<String>,
-    pub github_token: Option<String>,
     pub local_path: Option<String>,
 }
 
@@ -334,8 +332,6 @@ pub struct CreateRepoRequest {
 pub struct UpdateRepoRequest {
     pub name: Option<String>,
     pub github_repo: Option<String>,
-    pub github_token: Option<String>,
-    pub clear_token: Option<bool>,
     pub local_path: Option<String>,
 }
 

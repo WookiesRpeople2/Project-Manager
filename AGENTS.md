@@ -41,9 +41,15 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
   and implement it for `DatabaseConnection` (see `TaskRepository` and
   `OAuthRepository`). Use row locks (`.lock(..)`) inside a transaction where
   ordering matters.
-- Add a migration as `apps/backend/migrations/NNN_name.sql` and list it in
-  `sql_migrations!` in `apps/backend/src/http/migration/mod.rs`; it runs through
-  sea-orm-migration at startup. Then regenerate the entities against a migrated
+- Migrations run at startup in two steps. First `http/migration/legacy.rs`
+  applies the frozen SQL files in `apps/backend/migrations/legacy`, tracked in
+  `schema_migrations`. Then sea-orm-migration applies the `Migrator` list in
+  `http/migration/mod.rs`, tracked in `seaql_migrations`. Never edit or add
+  legacy files. Add a migration as a `mYYYYMMDD_NNNNNN_name.rs` module next to
+  `mod.rs` and append it to `Migrator::migrations()`. Once every deployed
+  database has run the legacy step, delete `legacy.rs`, `migrations/legacy` and
+  the `legacy::run` call, and add a baseline migration first in the `Migrator`
+  list that creates the schema when `users` is missing. Then regenerate the entities against a migrated
   database with `sea-orm-cli generate entity -u $DATABASE_URL -o
   apps/backend/src/http/entities --with-serde none --ignore-tables
   seaql_migrations,schema_migrations` (sea-orm-cli needs the `sqlx-postgres`

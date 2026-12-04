@@ -41,7 +41,6 @@ fn offline_state() -> AppState {
         github_client_id: None,
         github_client_secret: None,
         github_callback_url: String::new(),
-        github_token: None,
         email: None,
         discord: None,
         discord_client_secret: None,

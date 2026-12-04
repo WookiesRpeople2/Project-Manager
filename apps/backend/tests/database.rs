@@ -7,7 +7,7 @@ use project_manager::{
     http::{
         entities::users,
         events::ProjectEvents,
-        migration::{self, Migrator},
+        migration::{self, legacy, Migrator},
         models::{
             CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest,
             CreateProjectRequest, CreateRepoRequest, CreateSprintRequest, CreateTaskRequest,
@@ -411,31 +411,28 @@ async fn repositories_keep_the_fields_of_their_kind() {
             name: "api".into(),
             kind: RepoKind::Github,
             github_repo: Some("acme/api".into()),
-            github_token: Some("secret".into()),
             local_path: Some("/ignored".into()),
         },
     )
     .await
     .unwrap();
-    assert!(repo.has_token);
     assert_eq!(repo.local_path, None);
 
-    let update = |token: Option<&str>, clear: bool| UpdateRepoRequest {
-        name: None,
-        github_repo: None,
-        github_token: token.map(Into::into),
-        clear_token: Some(clear),
-        local_path: Some("/still-ignored".into()),
-    };
-    let unchanged = repos::update(&db, project.id, repo.id, update(None, false))
-        .await
-        .unwrap();
-    assert!(unchanged.has_token);
-    assert_eq!(unchanged.local_path, None);
-    let cleared = repos::update(&db, project.id, repo.id, update(None, true))
-        .await
-        .unwrap();
-    assert!(!cleared.has_token);
+    let renamed = repos::update(
+        &db,
+        project.id,
+        repo.id,
+        UpdateRepoRequest {
+            name: Some("web".into()),
+            github_repo: None,
+            local_path: Some("/still-ignored".into()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(renamed.name, "web");
+    assert_eq!(renamed.github_repo.as_deref(), Some("acme/api"));
+    assert_eq!(renamed.local_path, None);
 
     assert_eq!(repos::list(&db, project.id).await.unwrap().len(), 1);
     assert!(commits::list(&db, project.id).await.unwrap().is_empty());
@@ -446,7 +443,7 @@ async fn repositories_keep_the_fields_of_their_kind() {
 
 #[tokio::test]
 #[ignore = "needs DATABASE_URL pointing at a Postgres database"]
-async fn migrating_adopts_the_legacy_ledger_without_rerunning_migrations() {
+async fn legacy_migrations_finish_before_sea_orm_migrations_run() {
     let admin = database().await;
     let name = format!("pm_legacy_{}", Uuid::new_v4().simple());
     admin
@@ -455,38 +452,61 @@ async fn migrating_adopts_the_legacy_ledger_without_rerunning_migrations() {
         .unwrap();
     let mut url = url::Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
     url.set_path(&name);
-    let legacy = Database::connect(url.as_str()).await.unwrap();
+    let db = Database::connect(url.as_str()).await.unwrap();
 
-    legacy
-        .execute_unprepared(include_str!("../migrations/015_schema_migrations.sql"))
+    db.execute_unprepared(include_str!(
+        "../migrations/legacy/015_schema_migrations.sql"
+    ))
+    .await
+    .unwrap();
+    db.execute_unprepared(include_str!("../migrations/legacy/001_init.sql"))
         .await
         .unwrap();
-    legacy
-        .execute_unprepared(include_str!("../migrations/001_init.sql"))
-        .await
-        .unwrap();
-    legacy
-        .execute_unprepared("INSERT INTO schema_migrations (id) VALUES ('001_init')")
+    db.execute_unprepared("INSERT INTO schema_migrations (id) VALUES ('001_init')")
         .await
         .unwrap();
 
-    migration::run(&legacy).await.unwrap();
-    migration::run(&legacy).await.unwrap();
+    migration::run(&db).await.unwrap();
+    db.execute_unprepared(
+        "INSERT INTO seaql_migrations (version, applied_at) VALUES ('025_magic_links', 0)",
+    )
+    .await
+    .unwrap();
+    migration::run(&db).await.unwrap();
 
-    let applied = legacy
-        .query_all_raw(Statement::from_string(
-            DbBackend::Postgres,
-            "SELECT version FROM seaql_migrations",
-        ))
-        .await
-        .unwrap();
-    assert_eq!(applied.len(), Migrator::migrations().len());
-    assert!(Migrator::get_pending_migrations(&legacy)
+    let count = |sql: &'static str| {
+        let db = &db;
+        async move {
+            db.query_one_raw(Statement::from_string(DbBackend::Postgres, sql))
+                .await
+                .unwrap()
+                .unwrap()
+                .try_get::<i64>("", "count")
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        count("SELECT COUNT(*) AS count FROM schema_migrations").await,
+        legacy::MIGRATIONS.len() as i64
+    );
+    assert_eq!(
+        count("SELECT COUNT(*) AS count FROM seaql_migrations").await,
+        Migrator::migrations().len() as i64
+    );
+    assert_eq!(
+        count(
+            "SELECT COUNT(*) AS count FROM information_schema.columns \
+             WHERE table_name = 'project_repos' AND column_name = 'github_token'"
+        )
+        .await,
+        0
+    );
+    assert!(Migrator::get_pending_migrations(&db)
         .await
         .unwrap()
         .is_empty());
 
-    legacy.close().await.unwrap();
+    db.close().await.unwrap();
     admin
         .execute_unprepared(&format!("DROP DATABASE {name}"))
         .await
