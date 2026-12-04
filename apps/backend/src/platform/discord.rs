@@ -55,6 +55,16 @@ fn is_alert_channel(kind: i32) -> bool {
 }
 
 impl DiscordBot {
+    #[cfg(test)]
+    pub(crate) fn with_interactions_key(key: [u8; 32]) -> Self {
+        Self {
+            http: reqwest::Client::new(),
+            token: "test".into(),
+            client_id: "test".into(),
+            interactions_key: Some(key),
+        }
+    }
+
     pub fn from_env() -> Option<Self> {
         let token = std::env::var("DISCORD_BOT_TOKEN")
             .ok()

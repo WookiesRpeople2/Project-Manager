@@ -121,32 +121,3 @@ fn help_message() -> String {
     lines.push("Connect your Discord account in Project Manager before using /task.".into());
     lines.join("\n")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn help_replies_with_every_registered_task_action() {
-        let commands = commands();
-        assert!(commands.iter().any(|command| command["name"] == "help"));
-        let command: Command = serde_json::from_value(json!({"name": "help"})).unwrap();
-        let reply = command.immediate_reply().expect("help replies immediately");
-        assert_eq!(reply["type"], 4);
-        assert_eq!(reply["data"]["flags"], 64);
-        let content = reply["data"]["content"].as_str().unwrap();
-        let task = commands
-            .iter()
-            .find(|command| command["name"] == "task")
-            .unwrap();
-        for option in task["options"].as_array().unwrap() {
-            let line = format!(
-                "/task {} — {}",
-                option["name"].as_str().unwrap(),
-                option["description"].as_str().unwrap()
-            );
-            assert!(content.contains(&line), "{content}");
-        }
-        assert!(content.contains("Connect your Discord account in Project Manager"));
-    }
-}

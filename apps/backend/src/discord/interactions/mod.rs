@@ -188,4 +188,60 @@ mod tests {
         headers.insert("x-signature-timestamp", "1235".parse().unwrap());
         assert!(verify(key, &headers, body, 1235).is_none());
     }
+
+    #[tokio::test]
+    async fn help_lists_task_actions_without_a_linked_account() {
+        let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
+        let key: [u8; 32] = signer.public_key().as_ref().try_into().unwrap();
+        let body = serde_json::to_vec(&json!({
+            "type": 2,
+            "data": {"name": "help"}
+        }))
+        .unwrap();
+        let now = Utc::now().timestamp().to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-signature-timestamp", now.parse().unwrap());
+        headers.insert(
+            "x-signature-ed25519",
+            hex::encode(
+                signer
+                    .sign(&[now.as_bytes(), body.as_slice()].concat())
+                    .as_ref(),
+            )
+            .parse()
+            .unwrap(),
+        );
+        let response = interact(
+            State(DiscordState {
+                tasks: Tasks::new(
+                    sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap(),
+                    crate::events::ProjectEvents::default(),
+                ),
+                discord: Some(crate::platform::discord::DiscordBot::with_interactions_key(
+                    key,
+                )),
+            }),
+            headers,
+            body.into(),
+        )
+        .await
+        .unwrap();
+        let content = response.0["data"]["content"].as_str().unwrap();
+        assert_eq!(response.0["type"], 4);
+        assert_eq!(response.0["data"]["flags"], 64);
+        assert!(commands().iter().any(|command| command["name"] == "help"));
+        assert!(content.contains("/task create — Create a board task"));
+        assert!(content.contains("/task edit — Edit a board task title or description"));
+        assert!(content.contains("/task move — Move a board task to the end of a column"));
+        assert!(content.contains("Connect your Discord account in Project Manager"));
+        let task = commands()
+            .into_iter()
+            .find(|command| command["name"] == "task")
+            .unwrap();
+        for option in task["options"].as_array().unwrap() {
+            let name = option["name"].as_str().unwrap();
+            assert!(content.contains(&format!("/task {name}")), "{content}");
+        }
+    }
 }
