@@ -17,7 +17,7 @@ use crate::{error::AppError, platform::discord::DiscordBot, services::tasks::Tas
 
 use self::{
     autocomplete::task_choices,
-    command::{task_commands, Command},
+    command::{commands, Command},
     tasks::execute,
 };
 
@@ -37,7 +37,7 @@ pub fn router(tasks: Tasks, discord: Option<DiscordBot>) -> axum::Router {
 pub fn register_commands(bot: Option<&DiscordBot>) {
     if let Some(bot) = bot.filter(|bot| bot.interactions_key().is_some()).cloned() {
         tokio::spawn(async move {
-            if let Err(error) = bot.register_task_commands(&task_commands()).await {
+            if let Err(error) = bot.register_task_commands(&commands()).await {
                 tracing::warn!("{error}");
             }
         });
@@ -88,8 +88,11 @@ async fn interact(
     match interaction.kind {
         1 => Ok(Json(json!({"type": 1}))),
         2 => {
-            let member = interaction.member.ok_or(StatusCode::BAD_REQUEST)?;
             let command = interaction.data.ok_or(StatusCode::BAD_REQUEST)?;
+            if let Some(reply) = command.immediate_reply() {
+                return Ok(Json(reply));
+            }
+            let member = interaction.member.ok_or(StatusCode::BAD_REQUEST)?;
             let token = interaction.token.ok_or(StatusCode::BAD_REQUEST)?;
             tokio::spawn(async move {
                 let content = match execute(&state.tasks, &member.user.id, command).await {

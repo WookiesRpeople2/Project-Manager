@@ -83,7 +83,7 @@ To enable slash commands, configure `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`,
 and `DISCORD_INTERACTIONS_PUBLIC_KEY` with the values from the Discord application.
 In the Discord Developer Portal, set the Interactions Endpoint URL to
 `https://<your-app-host>/api/discord/interactions`.
-On startup, the backend replaces the application’s global commands with `/task`.
+On startup, the backend replaces the application’s global commands with `/task` and `/help`.
 Install the bot in your server using its Project Manager integration invite.
 
 In Project Manager, connect your Discord account and join the project you want
@@ -91,6 +91,7 @@ to update. Type `/task` in Discord and select an action. Choose a project by nam
 first, then use Discord's suggestions to select a column or find a task by title
 or number.
 
+- `/help` lists the task commands in a private reply. It does not change the board.
 - `/task create` adds a task to the end of the selected column in the active sprint. Enter a title and an optional description.
 - `/task edit` updates the selected task's title, description, or both.
 - `/task move` moves the selected task to the end of the destination column.
