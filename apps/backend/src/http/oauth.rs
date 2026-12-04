@@ -128,12 +128,8 @@ async fn token(
         Ok(Form(request)) => request,
         Err(rejection) => return invalid_form(rejection),
     };
-    let basic = basic_credentials(&headers);
-    let used_basic = basic.is_some();
-    if let Some((client_id, client_secret)) = basic {
-        request.client_id = Some(client_id);
-        request.client_secret = Some(client_secret);
-    }
+    let used_basic =
+        apply_basic_credentials(&headers, &mut request.client_id, &mut request.client_secret);
     match state.oauth.exchange(request).await {
         Ok(tokens) => no_store(StatusCode::OK, json!(tokens)),
         Err(error) => client_error(error, used_basic),
@@ -149,12 +145,8 @@ async fn revoke(
         Ok(Form(request)) => request,
         Err(rejection) => return invalid_form(rejection),
     };
-    let basic = basic_credentials(&headers);
-    let used_basic = basic.is_some();
-    if let Some((client_id, client_secret)) = basic {
-        request.client_id = Some(client_id);
-        request.client_secret = Some(client_secret);
-    }
+    let used_basic =
+        apply_basic_credentials(&headers, &mut request.client_id, &mut request.client_secret);
     match state.oauth.revoke(request).await {
         Ok(()) => no_store(StatusCode::OK, json!({})),
         Err(error) => client_error(error, used_basic),
@@ -178,6 +170,21 @@ fn client_error(error: OAuthError, used_basic: bool) -> Response {
             .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));
     }
     response
+}
+
+/// Replaces form client credentials with `Authorization: Basic` ones when present, which
+/// take precedence; returns whether Basic auth was used.
+fn apply_basic_credentials(
+    headers: &HeaderMap,
+    client_id: &mut Option<String>,
+    client_secret: &mut Option<String>,
+) -> bool {
+    let Some((id, secret)) = basic_credentials(headers) else {
+        return false;
+    };
+    *client_id = Some(id);
+    *client_secret = Some(secret);
+    true
 }
 
 /// `Authorization: Basic` client credentials, each form-urlencoded (RFC 6749 §2.3.1).

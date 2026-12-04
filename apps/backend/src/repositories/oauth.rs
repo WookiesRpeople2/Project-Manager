@@ -51,10 +51,8 @@ pub struct Grant {
 pub enum CodeClaim {
     /// First redemption: the code is now marked used and tied to the grant about to be issued.
     Claimed(AuthorizationCode),
-    /// The code was redeemed before; `grant_id` is the grant issued from it, if any.
-    Reused {
-        grant_id: Option<Uuid>,
-    },
+    /// The code was redeemed before.
+    Reused,
     Unknown,
 }
 
@@ -74,8 +72,9 @@ pub trait OAuthRepository: Send + Sync {
     /// Marks the code used and records `grant_id` as the grant it issues, unless it was
     /// already used. Used codes are kept so a second redemption can revoke that grant.
     async fn claim_code(&self, code_hash: &str, grant_id: Uuid) -> AppResult<CodeClaim>;
-    /// Stores the grant and marks its client as having completed a flow.
-    async fn insert_grant(&self, grant: &Grant) -> AppResult<()>;
+    /// Stores the grant issued from a claimed code and marks its client as having completed a
+    /// flow. Returns false, storing nothing, when the code was revoked by a replay meanwhile.
+    async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool>;
     async fn grant_by_access_token(&self, access_token_hash: &str) -> AppResult<Option<Grant>>;
     async fn grant_by_refresh_token(&self, refresh_token_hash: &str) -> AppResult<Option<Grant>>;
     /// Replaces the grant's tokens (and its previous refresh token hash) only while
@@ -87,7 +86,10 @@ pub trait OAuthRepository: Send + Sync {
         &self,
         refresh_token_hash: &str,
     ) -> AppResult<bool>;
-    async fn delete_grant(&self, id: Uuid) -> AppResult<bool>;
+    /// Revokes a replayed code and the grant issued from it; returns whether a grant existed.
+    /// Serialized with `insert_grant` on the code's row, so a grant still being issued is
+    /// either deleted here or never stored.
+    async fn revoke_code(&self, code_hash: &str) -> AppResult<bool>;
     /// Revokes the client's grant whose current access or refresh token has this hash.
     async fn delete_client_grant_by_token(
         &self,
@@ -273,19 +275,29 @@ impl OAuthRepository for PgOAuthRepository {
         if let Some(row) = claimed {
             return Ok(CodeClaim::Claimed(code(row)));
         }
-        let used: Option<(Option<Uuid>,)> =
-            sqlx::query_as("SELECT grant_id FROM oauth_authorization_codes WHERE code_hash = $1")
+        let used: Option<(String,)> =
+            sqlx::query_as("SELECT code_hash FROM oauth_authorization_codes WHERE code_hash = $1")
                 .bind(code_hash)
                 .fetch_optional(&self.db)
                 .await?;
         Ok(match used {
-            Some((grant_id,)) => CodeClaim::Reused { grant_id },
+            Some(_) => CodeClaim::Reused,
             None => CodeClaim::Unknown,
         })
     }
 
-    async fn insert_grant(&self, grant: &Grant) -> AppResult<()> {
+    async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool> {
         let mut transaction = self.db.begin().await?;
+        let live: Option<(bool,)> = sqlx::query_as(
+            "SELECT revoked_at IS NULL FROM oauth_authorization_codes
+             WHERE code_hash = $1 FOR UPDATE",
+        )
+        .bind(code_hash)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if live != Some((true,)) {
+            return Ok(false);
+        }
         sqlx::query(
             "INSERT INTO oauth_grants
                 (id, client_id, user_id, scope, resource, access_token_hash,
@@ -312,7 +324,7 @@ impl OAuthRepository for PgOAuthRepository {
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     async fn grant_by_access_token(&self, access_token_hash: &str) -> AppResult<Option<Grant>> {
@@ -367,11 +379,24 @@ impl OAuthRepository for PgOAuthRepository {
         Ok(result.rows_affected() > 0)
     }
 
-    async fn delete_grant(&self, id: Uuid) -> AppResult<bool> {
+    async fn revoke_code(&self, code_hash: &str) -> AppResult<bool> {
+        let mut transaction = self.db.begin().await?;
+        let issued: Option<(Option<Uuid>,)> = sqlx::query_as(
+            "UPDATE oauth_authorization_codes SET revoked_at = COALESCE(revoked_at, NOW())
+             WHERE code_hash = $1 RETURNING grant_id",
+        )
+        .bind(code_hash)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some((Some(grant_id),)) = issued else {
+            transaction.commit().await?;
+            return Ok(false);
+        };
         let result = sqlx::query("DELETE FROM oauth_grants WHERE id = $1")
-            .bind(id)
-            .execute(&self.db)
+            .bind(grant_id)
+            .execute(&mut *transaction)
             .await?;
+        transaction.commit().await?;
         Ok(result.rows_affected() > 0)
     }
 

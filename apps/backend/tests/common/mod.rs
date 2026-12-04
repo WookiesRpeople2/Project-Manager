@@ -30,6 +30,7 @@ struct Tables {
     authorized_clients: HashSet<String>,
     /// Used codes and the grant each one issued.
     used_codes: HashMap<String, Uuid>,
+    revoked_codes: HashSet<String>,
 }
 
 /// In-memory stand-in for the Postgres OAuth tables.
@@ -59,10 +60,8 @@ impl OAuthRepository for MemoryOAuthRepository {
 
     async fn claim_code(&self, code_hash: &str, grant_id: Uuid) -> AppResult<CodeClaim> {
         let mut tables = self.0.lock().unwrap();
-        if let Some(issued) = tables.used_codes.get(code_hash) {
-            return Ok(CodeClaim::Reused {
-                grant_id: Some(*issued),
-            });
+        if tables.used_codes.contains_key(code_hash) {
+            return Ok(CodeClaim::Reused);
         }
         let Some(code) = tables
             .codes
@@ -76,11 +75,14 @@ impl OAuthRepository for MemoryOAuthRepository {
         Ok(CodeClaim::Claimed(code))
     }
 
-    async fn insert_grant(&self, grant: &Grant) -> AppResult<()> {
+    async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool> {
         let mut tables = self.0.lock().unwrap();
+        if tables.revoked_codes.contains(code_hash) {
+            return Ok(false);
+        }
         tables.authorized_clients.insert(grant.client_id.clone());
         tables.grants.push(grant.clone());
-        Ok(())
+        Ok(true)
     }
 
     async fn grant_by_access_token(&self, access_token_hash: &str) -> AppResult<Option<Grant>> {
@@ -124,8 +126,13 @@ impl OAuthRepository for MemoryOAuthRepository {
         Ok(tables.grants.len() < before)
     }
 
-    async fn delete_grant(&self, id: Uuid) -> AppResult<bool> {
-        Ok(self.remove_grants(|grant| grant.id == id))
+    async fn revoke_code(&self, code_hash: &str) -> AppResult<bool> {
+        let issued = {
+            let mut tables = self.0.lock().unwrap();
+            tables.revoked_codes.insert(code_hash.into());
+            tables.used_codes.get(code_hash).copied()
+        };
+        Ok(issued.is_some_and(|id| self.remove_grants(|grant| grant.id == id)))
     }
 
     async fn delete_client_grant_by_token(
@@ -149,16 +156,17 @@ impl OAuthRepository for MemoryOAuthRepository {
             .grants
             .iter()
             .filter(|grant| grant.user_id == user_id && grant.refresh_expires_at > now)
-            .map(|grant| ConnectedApp {
-                id: grant.id,
-                client_name: tables
+            .filter_map(|grant| {
+                let client = tables
                     .clients
                     .iter()
-                    .find(|client| client.id == grant.client_id)
-                    .map(|client| client.name.clone())
-                    .unwrap_or_default(),
-                connected_at: grant.created_at,
-                last_refreshed_at: grant.refreshed_at,
+                    .find(|client| client.id == grant.client_id)?;
+                Some(ConnectedApp {
+                    id: grant.id,
+                    client_name: client.name.clone(),
+                    connected_at: grant.created_at,
+                    last_refreshed_at: grant.refreshed_at,
+                })
             })
             .collect();
         apps.sort_by_key(|app| std::cmp::Reverse(app.connected_at));

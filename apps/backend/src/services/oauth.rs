@@ -34,6 +34,7 @@ const ACCESS_TOKEN_TTL: Duration = Duration::hours(1);
 const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
 /// How long a registered client may take to complete its first authorization.
 const UNAUTHORIZED_CLIENT_TTL: Duration = Duration::days(1);
+const REVOKED_CODE: &str = "the code was already used; the authorization was revoked";
 const CLEANUP_INTERVAL: Interval = Interval::from_secs(60 * 60);
 
 const MAX_REDIRECT_URIS: usize = 10;
@@ -441,18 +442,17 @@ impl OAuth {
             .code
             .as_deref()
             .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidRequest, "code is required"))?;
+        let code_hash = hash_token(code);
         let grant_id = Uuid::new_v4();
         let claim = self
             .repository
-            .claim_code(&hash_token(code), grant_id)
+            .claim_code(&code_hash, grant_id)
             .await
             .map_err(OAuthError::server_error)?;
         let stored = match claim {
             CodeClaim::Claimed(stored) => stored,
-            CodeClaim::Reused {
-                grant_id: Some(issued),
-            } => return Err(self.reject_reused_code(issued).await),
-            CodeClaim::Reused { grant_id: None } | CodeClaim::Unknown => {
+            CodeClaim::Reused => return Err(self.reject_reused_code(&code_hash).await),
+            CodeClaim::Unknown => {
                 return Err(OAuthError::invalid_grant("unknown or already used code"))
             }
         };
@@ -478,10 +478,14 @@ impl OAuth {
             return Err(OAuthError::invalid_grant("PKCE verification failed"));
         }
         let (grant, response) = self.new_tokens(grant_id, client, stored.user_id, &stored.scope);
-        self.repository
-            .insert_grant(&grant)
+        let stored = self
+            .repository
+            .insert_grant(&grant, &code_hash)
             .await
             .map_err(OAuthError::server_error)?;
+        if !stored {
+            return Err(OAuthError::invalid_grant(REVOKED_CODE));
+        }
         Ok(response)
     }
 
@@ -510,8 +514,9 @@ impl OAuth {
         let (mut grant, response) =
             self.new_tokens(current.id, client, current.user_id, &current.scope);
         grant.previous_refresh_token_hash = Some(presented_hash.clone());
-        grant.refreshed_at = Some(grant.created_at);
+        let issued_at = grant.created_at;
         grant.created_at = current.created_at;
+        grant.refreshed_at = Some(issued_at);
         let rotated = self
             .repository
             .rotate_grant(&presented_hash, &grant)
@@ -543,11 +548,9 @@ impl OAuth {
 
     /// A code redeemed twice may have been intercepted, so the tokens issued from it
     /// are revoked (OAuth 2.1 §4.1.3).
-    async fn reject_reused_code(&self, grant_id: Uuid) -> OAuthError {
-        match self.repository.delete_grant(grant_id).await {
-            Ok(true) => OAuthError::invalid_grant(
-                "the code was already used; the authorization was revoked",
-            ),
+    async fn reject_reused_code(&self, code_hash: &str) -> OAuthError {
+        match self.repository.revoke_code(code_hash).await {
+            Ok(true) => OAuthError::invalid_grant(REVOKED_CODE),
             Ok(false) => OAuthError::invalid_grant("unknown or already used code"),
             Err(error) => OAuthError::server_error(error),
         }

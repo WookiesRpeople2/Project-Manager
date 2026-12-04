@@ -7,7 +7,8 @@ WHERE authorized_at IS NULL
 
 ALTER TABLE oauth_authorization_codes
     ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS grant_id UUID;
+    ADD COLUMN IF NOT EXISTS grant_id UUID,
+    ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
 
 ALTER TABLE oauth_grants ADD COLUMN IF NOT EXISTS refreshed_at TIMESTAMPTZ;
 

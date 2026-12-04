@@ -111,7 +111,7 @@ async fn discovery_documents_describe_the_mcp_resource_and_its_authorization_ser
     );
     assert_eq!(
         metadata["revocation_endpoint_auth_methods_supported"],
-        metadata["token_endpoint_auth_methods_supported"]
+        json!(["none", "client_secret_post", "client_secret_basic"])
     );
     assert_eq!(
         metadata["code_challenge_methods_supported"],
