@@ -17,7 +17,7 @@ use crate::{error::AppError, platform::discord::DiscordBot, services::tasks::Tas
 
 use self::{
     autocomplete::task_choices,
-    command::{task_commands, Command},
+    command::{commands, Command},
     tasks::execute,
 };
 
@@ -37,7 +37,7 @@ pub fn router(tasks: Tasks, discord: Option<DiscordBot>) -> axum::Router {
 pub fn register_commands(bot: Option<&DiscordBot>) {
     if let Some(bot) = bot.filter(|bot| bot.interactions_key().is_some()).cloned() {
         tokio::spawn(async move {
-            if let Err(error) = bot.register_task_commands(&task_commands()).await {
+            if let Err(error) = bot.register_task_commands(&commands()).await {
                 tracing::warn!("{error}");
             }
         });
@@ -88,8 +88,11 @@ async fn interact(
     match interaction.kind {
         1 => Ok(Json(json!({"type": 1}))),
         2 => {
-            let member = interaction.member.ok_or(StatusCode::BAD_REQUEST)?;
             let command = interaction.data.ok_or(StatusCode::BAD_REQUEST)?;
+            if let Some(reply) = command.immediate_reply() {
+                return Ok(Json(reply));
+            }
+            let member = interaction.member.ok_or(StatusCode::BAD_REQUEST)?;
             let token = interaction.token.ok_or(StatusCode::BAD_REQUEST)?;
             tokio::spawn(async move {
                 let content = match execute(&state.tasks, &member.user.id, command).await {
@@ -184,5 +187,50 @@ mod tests {
         assert!(verify(key, &headers, body, 1535).is_none());
         headers.insert("x-signature-timestamp", "1235".parse().unwrap());
         assert!(verify(key, &headers, body, 1235).is_none());
+    }
+
+    #[tokio::test]
+    async fn help_lists_task_actions_without_a_linked_account() {
+        let generated = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        let signer = Ed25519KeyPair::from_pkcs8(generated.as_ref()).unwrap();
+        let key: [u8; 32] = signer.public_key().as_ref().try_into().unwrap();
+        let body = serde_json::to_vec(&json!({
+            "type": 2,
+            "data": {"name": "help"}
+        }))
+        .unwrap();
+        let now = Utc::now().timestamp().to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-signature-timestamp", now.parse().unwrap());
+        headers.insert(
+            "x-signature-ed25519",
+            hex::encode(
+                signer
+                    .sign(&[now.as_bytes(), body.as_slice()].concat())
+                    .as_ref(),
+            )
+            .parse()
+            .unwrap(),
+        );
+        let response = interact(
+            State(DiscordState {
+                tasks: Tasks::closed(),
+                discord: Some(crate::platform::discord::DiscordBot::with_interactions_key(
+                    key,
+                )),
+            }),
+            headers,
+            body.into(),
+        )
+        .await
+        .unwrap();
+        let content = response.0["data"]["content"].as_str().unwrap();
+        assert_eq!(response.0["type"], 4);
+        assert_eq!(response.0["data"]["flags"], 64);
+        assert!(commands().iter().any(|command| command["name"] == "help"));
+        assert!(content.contains("/task create — Create a board task"));
+        assert!(content.contains("/task edit — Edit a board task title or description"));
+        assert!(content.contains("/task move — Move a board task to the end of a column"));
+        assert!(content.contains("Connect your Discord account in Project Manager"));
     }
 }

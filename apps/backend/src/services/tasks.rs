@@ -141,3 +141,69 @@ impl Tasks {
         self.repository.columns_named(project_id, name).await
     }
 }
+
+#[cfg(test)]
+impl Tasks {
+    pub(crate) fn closed() -> Self {
+        Self::new(ClosedRepository, ProjectEvents::default())
+    }
+}
+
+#[cfg(test)]
+struct ClosedRepository;
+
+#[cfg(test)]
+#[async_trait::async_trait]
+impl TaskRepository for ClosedRepository {
+    async fn member_role(&self, _: Uuid, _: Uuid) -> AppResult<Option<MemberRole>> {
+        unreachable!("task repository unused")
+    }
+
+    async fn create(&self, _: Uuid, _: CreateTaskRequest) -> AppResult<Task> {
+        unreachable!("task repository unused")
+    }
+
+    async fn fetch_task(&self, _: Uuid, _: Uuid) -> AppResult<Task> {
+        unreachable!("task repository unused")
+    }
+
+    async fn update(&self, _: Uuid, _: Uuid, _: UpdateTaskRequest) -> AppResult<Task> {
+        unreachable!("task repository unused")
+    }
+
+    async fn move_to_column(&self, _: Uuid, _: Uuid, _: Uuid, _: Option<f64>) -> AppResult<Task> {
+        unreachable!("task repository unused")
+    }
+
+    async fn delete(&self, _: Uuid, _: Uuid) -> AppResult<()> {
+        unreachable!("task repository unused")
+    }
+
+    async fn projects(&self, _: Uuid, _: String) -> AppResult<Vec<(Uuid, String)>> {
+        unreachable!("task repository unused")
+    }
+
+    async fn columns(&self, _: Uuid, _: String) -> AppResult<Vec<(Uuid, String)>> {
+        unreachable!("task repository unused")
+    }
+
+    async fn tasks(&self, _: Uuid, _: String) -> AppResult<Vec<(i32, String)>> {
+        unreachable!("task repository unused")
+    }
+
+    async fn linked_user(&self, _: &str) -> AppResult<Uuid> {
+        unreachable!("task repository unused")
+    }
+
+    async fn active_sprint(&self, _: Uuid) -> AppResult<Option<Uuid>> {
+        unreachable!("task repository unused")
+    }
+
+    async fn task_id(&self, _: Uuid, _: i32) -> AppResult<Uuid> {
+        unreachable!("task repository unused")
+    }
+
+    async fn columns_named(&self, _: Uuid, _: &str) -> AppResult<Vec<(Uuid, bool)>> {
+        unreachable!("task repository unused")
+    }
+}
