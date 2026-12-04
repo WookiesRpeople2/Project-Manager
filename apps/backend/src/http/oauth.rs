@@ -67,6 +67,7 @@ async fn authorization_server(State(state): State<AppState>) -> Response {
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}{AUTHORIZE_PAGE}"),
         "token_endpoint": format!("{issuer}{TOKEN}"),
+        "client_id_metadata_document_supported": true,
         "registration_endpoint": format!("{issuer}{REGISTER}"),
         "scopes_supported": [MCP_SCOPE],
         "response_types_supported": ["code"],

@@ -1,3 +1,4 @@
+pub mod client_metadata;
 pub mod discord;
 pub mod email;
 pub mod files;

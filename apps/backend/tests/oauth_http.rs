@@ -93,6 +93,7 @@ async fn discovery_documents_describe_the_mcp_resource_and_its_authorization_ser
         .await
         .body;
     assert_eq!(metadata["issuer"], ORIGIN);
+    assert_eq!(metadata["client_id_metadata_document_supported"], true);
     assert_eq!(
         metadata["authorization_endpoint"],
         format!("{ORIGIN}/oauth/authorize")
