@@ -1,3 +1,4 @@
+use crate::http::ApiResult;
 use axum::extract::State;
 use chrono::{Duration, Utc};
 use rand::{distributions::Alphanumeric, Rng};
@@ -5,10 +6,12 @@ use serde::Deserialize;
 use utoipa::IntoParams;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::AuthUser,
     http::state::{AppState, OAuthPending},
     http::{Json, Query, Redirect},
+};
+use common::{
+    error::AppError,
     models::{DiscordStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
 };
 
@@ -48,7 +51,7 @@ fn sanitize_return_to(path: Option<&str>) -> String {
 pub async fn discord_status(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<DiscordStatus>> {
+) -> ApiResult<Json<DiscordStatus>> {
     let row: Option<(Option<String>, Option<String>)> =
         sqlx::query_as("SELECT discord_id, discord_username FROM users WHERE id = $1")
             .bind(user.id)
@@ -74,7 +77,7 @@ pub async fn discord_start(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<StartOAuthRequest>,
-) -> AppResult<Json<StartOAuthResponse>> {
+) -> ApiResult<Json<StartOAuthResponse>> {
     let _ = state.require_integrations_secrets()?;
     let (client_id, _) = state.discord_oauth_creds()?;
     let state_key: String = rand::thread_rng()
@@ -132,10 +135,10 @@ pub async fn discord_callback(
     }
 }
 
-async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redirect> {
+async fn handle_callback(state: &AppState, q: CallbackQuery) -> ApiResult<Redirect> {
     if let Some(err) = q.error {
         let desc = q.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
+        return Err(AppError::BadRequest(desc).into());
     }
     let code = q
         .code
@@ -153,7 +156,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
         .ok_or_else(|| AppError::BadRequest("invalid or expired OAuth state".into()))?;
 
     if pending.expires_at < Utc::now() {
-        return Err(AppError::BadRequest("OAuth state expired".into()));
+        return Err(AppError::BadRequest("OAuth state expired".into()).into());
     }
 
     let (client_id, client_secret) = state.discord_oauth_creds()?;
@@ -173,9 +176,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 
     if !token_res.status().is_success() {
         let body = token_res.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(format!(
-            "Discord token exchange failed: {body}"
-        )));
+        return Err(AppError::BadRequest(format!("Discord token exchange failed: {body}")).into());
     }
 
     let token_body: TokenResponse = token_res
@@ -185,7 +186,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 
     if let Some(err) = token_body.error {
         let desc = token_body.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
+        return Err(AppError::BadRequest(desc).into());
     }
 
     let access_token = token_body
@@ -244,7 +245,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 pub async fn discord_disconnect(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     sqlx::query(
         "UPDATE users SET
             discord_id = NULL,

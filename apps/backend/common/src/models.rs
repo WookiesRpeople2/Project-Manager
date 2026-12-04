@@ -1,5 +1,3 @@
-use axum::body::Bytes;
-use axum_typed_multipart::{FieldData, TryFromMultipart};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::FromRow;
@@ -586,33 +584,6 @@ pub struct GithubStatus {
     pub configured: bool,
 }
 
-#[derive(TryFromMultipart, ToSchema)]
-pub struct UploadDocumentForm {
-    #[form_data(limit = "unlimited")]
-    #[schema(value_type = String, format = Binary)]
-    pub file: FieldData<Bytes>,
-    pub name: Option<String>,
-    pub pinned: Option<bool>,
-    pub folder_id: Option<Uuid>,
-}
-
-#[derive(TryFromMultipart, ToSchema)]
-pub struct UploadAttachmentForm {
-    #[form_data(limit = "unlimited")]
-    #[schema(value_type = String, format = Binary)]
-    pub file: FieldData<Bytes>,
-    pub name: Option<String>,
-}
-
-#[derive(TryFromMultipart, ToSchema)]
-pub struct UploadMockupForm {
-    #[form_data(limit = "unlimited")]
-    #[schema(value_type = String, format = Binary)]
-    pub file: FieldData<Bytes>,
-    pub title: Option<String>,
-    pub kind: Option<MockupKind>,
-}
-
 /// The query string an MCP client sends to the authorization endpoint
 /// (OAuth 2.1 authorization request with PKCE and an RFC 8707 resource indicator).
 #[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema, utoipa::IntoParams)]
@@ -682,4 +653,26 @@ pub struct StalledTaskEvent {
     pub project_name: String,
     pub stalled_task_days: i32,
     pub assignee_name: String,
+}
+
+/// A sprint ending tomorrow, paired with one Discord destination to remind.
+#[derive(Debug, FromRow)]
+pub struct DiscordSprintReminder {
+    #[sqlx(flatten)]
+    pub event: SprintEndingEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+/// A stalled task, paired with one Discord destination to alert.
+#[derive(Debug, FromRow)]
+pub struct DiscordStalledTask {
+    #[sqlx(flatten)]
+    pub event: StalledTaskEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
 }

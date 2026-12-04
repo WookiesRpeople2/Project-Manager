@@ -21,11 +21,19 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
 
 ## Backend changes
 
+- The backend is a modular monolith of two crates. `apps/backend/common` holds
+  the shared domain: models, services (policy), repositories (SQL), and platform
+  (migrations and external clients). `apps/backend` holds the entry points,
+  `src/http` (REST, OAuth, and MCP under `http/mcp`) and `src/discord`, which use
+  `common` and never each other. `common` must not depend on axum.
 - Keep startup wiring in `apps/backend/src/main.rs`. Put notification scheduling
-  in `apps/backend/src/services/notifications/worker.rs`.
-- Put HTTP handlers in `apps/backend/src/http` and Discord commands and delivery
-  in `apps/backend/src/discord`. Put shared policy in services, SQL in
-  repositories, and migrations and external clients in platform.
+  in `apps/backend/common/src/services/notifications/worker.rs`.
+- Declare an entry point's repository with `common::repository!` in its
+  `repositories` folder: one SQL statement per trait method, no hand-written
+  struct or binds. Postgres tests are `#[ignore]`d; run them with
+  `DATABASE_URL=… cargo test --workspace -- --ignored`.
+- Return `ApiResult` from HTTP handlers. `?` turns an `AppError` into `ApiError`,
+  which maps it to a status code.
 - When changing a dependency boundary, update `RULES` in
   `apps/backend/tests/architecture.rs` and add a fixture that violates the rule.
   Run `cargo test --test architecture`. The check reads paths before macro

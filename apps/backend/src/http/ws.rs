@@ -1,3 +1,4 @@
+use crate::http::ApiResult;
 use axum::{
     extract::{
         ws::{Message, WebSocket},
@@ -10,11 +11,10 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    error::AppError,
-    events::{PresenceEvent, ProjectEvent},
     http::auth::{decode_token, require_member},
     http::state::AppState,
 };
+use common::events::{PresenceEvent, ProjectEvent};
 
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
@@ -26,7 +26,7 @@ pub async fn ws_handler(
     State(state): State<AppState>,
     Path(project_id): Path<Uuid>,
     Query(q): Query<WsQuery>,
-) -> Result<impl IntoResponse, AppError> {
+) -> ApiResult<impl IntoResponse> {
     let claims = decode_token(&q.token, &state.jwt_secret)?;
     require_member(&state, project_id, claims.sub).await?;
     Ok(ws.on_upgrade(move |socket| handle_socket(socket, state, project_id)))

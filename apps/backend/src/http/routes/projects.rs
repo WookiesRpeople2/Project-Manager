@@ -1,12 +1,15 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
     models::{
         AddMemberRequest, BoardColumn, CreateColumnRequest, CreateProjectRequest, Feature,
         OkResponse, Project, ProjectBoard, ProjectMemberView, Task, UpdateColumnRequest,
@@ -23,7 +26,7 @@ use crate::{
 pub async fn list_projects(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<Vec<Project>>> {
+) -> ApiResult<Json<Vec<Project>>> {
     Ok(Json(state.projects.list(user.id).await?))
 }
 
@@ -32,7 +35,7 @@ pub async fn create_project(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<CreateProjectRequest>,
-) -> AppResult<Json<Project>> {
+) -> ApiResult<Json<Project>> {
     Ok(Json(state.projects.create(user.id, body).await?))
 }
 
@@ -41,7 +44,7 @@ pub async fn get_project(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<ProjectBoard>> {
+) -> ApiResult<Json<ProjectBoard>> {
     require_member(&state, project_id, user.id).await?;
     let project = sqlx::query_as::<_, Project>(
         "SELECT id, name, slug, created_at FROM projects WHERE id = $1",
@@ -61,7 +64,7 @@ pub async fn get_project(
     .bind(project_id)
     .fetch_all(&state.db)
     .await?;
-    crate::repositories::tasks::attach_feature_ids(&state.db, &mut tasks).await?;
+    common::repositories::tasks::attach_feature_ids(&state.db, &mut tasks).await?;
 
     let features = sqlx::query_as::<_, Feature>(
         "SELECT id, project_id, name, description, color, created_at
@@ -97,10 +100,10 @@ pub async fn update_project(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<UpdateProjectRequest>,
-) -> AppResult<Json<Project>> {
+) -> ApiResult<Json<Project>> {
     let role = require_member(&state, project_id, user.id).await?;
     if role != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     let project = sqlx::query_as::<_, Project>(
         "UPDATE projects SET name = COALESCE($2, name)
@@ -119,7 +122,7 @@ pub async fn list_members(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<ProjectMemberView>>> {
+) -> ApiResult<Json<Vec<ProjectMemberView>>> {
     require_member(&state, project_id, user.id).await?;
     let members = sqlx::query_as::<_, ProjectMemberView>(
         "SELECT u.id as user_id, u.email, u.name, m.role
@@ -140,10 +143,10 @@ pub async fn add_member(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<AddMemberRequest>,
-) -> AppResult<Json<ProjectMemberView>> {
+) -> ApiResult<Json<ProjectMemberView>> {
     let role = require_member(&state, project_id, user.id).await?;
     if role != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     let member_role = body.role.unwrap_or(MemberRole::Member);
     let target = sqlx::query_as::<_, (Uuid, String, String)>(
@@ -178,7 +181,7 @@ pub async fn create_column(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateColumnRequest>,
-) -> AppResult<Json<BoardColumn>> {
+) -> ApiResult<Json<BoardColumn>> {
     Ok(Json(
         state
             .projects
@@ -197,13 +200,13 @@ pub async fn update_column(
     user: AuthUser,
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateColumnRequest>,
-) -> AppResult<Json<BoardColumn>> {
+) -> ApiResult<Json<BoardColumn>> {
     require_member(&state, project_id, user.id).await?;
     if body.name.is_none() && body.position.is_none() {
-        return Err(AppError::BadRequest("name or position required".into()));
+        return Err(AppError::BadRequest("name or position required".into()).into());
     }
     if body.position.is_some_and(|position| !position.is_finite()) {
-        return Err(AppError::BadRequest("position must be finite".into()));
+        return Err(AppError::BadRequest("position must be finite".into()).into());
     }
     let name = body.name.as_deref().map(validate_column_name).transpose()?;
 
@@ -244,7 +247,7 @@ pub async fn delete_column(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let mut tx = state.db.begin().await?;
     lock_project_for_column_change(&mut tx, project_id).await?;
@@ -265,9 +268,9 @@ pub async fn delete_column(
     .fetch_one(&mut *tx)
     .await?;
     if task_count > 0 {
-        return Err(AppError::BadRequest(
-            "move or delete tasks before removing column".into(),
-        ));
+        return Err(
+            AppError::BadRequest("move or delete tasks before removing column".into()).into(),
+        );
     }
 
     let column_count =
@@ -276,9 +279,7 @@ pub async fn delete_column(
             .fetch_one(&mut *tx)
             .await?;
     if column_count == 1 {
-        return Err(AppError::BadRequest(
-            "a board needs at least one column".into(),
-        ));
+        return Err(AppError::BadRequest("a board needs at least one column".into()).into());
     }
 
     sqlx::query("DELETE FROM board_columns WHERE id = $1 AND project_id = $2")

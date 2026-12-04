@@ -1,4 +1,3 @@
-use axum_typed_multipart::TryFromField;
 use serde::{Deserialize, Serialize};
 use sqlx::{
     encode::IsNull,
@@ -65,11 +64,7 @@ text_enum!(RepoKind { Github => "github", Local => "local" });
 text_enum!(TaskPriority { Low => "low", Medium => "medium", High => "high", Urgent => "urgent" });
 text_enum!(SprintStatus { Planned => "planned", Active => "active", Completed => "completed" });
 text_enum!(RoadmapStatus { Planned => "planned", InProgress => "in_progress", Done => "done" });
-text_enum!(
-    #[derive(TryFromField)]
-    #[try_from_field(rename_all = "snake_case")]
-    MockupKind { Html => "html", Iframe => "iframe", File => "file" }
-);
+text_enum!(MockupKind { Html => "html", Iframe => "iframe", File => "file" });
 text_enum!(DocumentKind { Readme => "readme", Pdf => "pdf", Md => "md", Other => "other" });
 text_enum!(MemberRole { Owner => "owner", Member => "member" });
 text_enum!(DiscordTargetKind { Channel => "channel", Dm => "dm" });

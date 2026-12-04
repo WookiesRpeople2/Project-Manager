@@ -1,19 +1,23 @@
+use crate::http::forms::UploadAttachmentForm;
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json},
-    models::{DocumentAttachment, OkResponse, UploadAttachmentForm},
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
+    models::{DocumentAttachment, OkResponse},
     platform::files,
 };
 
 const ATT_COLS: &str = "id, document_id, name, mime, file_path, created_at";
 
-async fn ensure_document(state: &AppState, project_id: Uuid, doc_id: Uuid) -> AppResult<()> {
+async fn ensure_document(state: &AppState, project_id: Uuid, doc_id: Uuid) -> ApiResult<()> {
     let found: Option<(Uuid,)> =
         sqlx::query_as("SELECT id FROM documents WHERE id = $1 AND project_id = $2")
             .bind(doc_id)
@@ -21,7 +25,7 @@ async fn ensure_document(state: &AppState, project_id: Uuid, doc_id: Uuid) -> Ap
             .fetch_optional(&state.db)
             .await?;
     if found.is_none() {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     Ok(())
 }
@@ -35,7 +39,7 @@ pub async fn list_attachments(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Vec<DocumentAttachment>>> {
+) -> ApiResult<Json<Vec<DocumentAttachment>>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
     let items = sqlx::query_as::<_, DocumentAttachment>(&format!(
@@ -58,7 +62,7 @@ pub async fn upload_attachment(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<UploadAttachmentForm>,
-) -> AppResult<Json<DocumentAttachment>> {
+) -> ApiResult<Json<DocumentAttachment>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
@@ -109,7 +113,7 @@ pub async fn delete_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id, attachment_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
@@ -122,7 +126,7 @@ pub async fn delete_attachment(
     .fetch_optional(&state.db)
     .await?;
     let Some((path,)) = row else {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     };
 
     sqlx::query("DELETE FROM document_attachments WHERE id = $1")
@@ -150,7 +154,7 @@ pub async fn raw_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id, attachment_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
     let row: Option<(String, String, String)> = sqlx::query_as(
         "SELECT a.file_path, a.mime, a.name
@@ -164,7 +168,7 @@ pub async fn raw_attachment(
     .fetch_optional(&state.db)
     .await?;
     let Some((path, mime, name)) = row else {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     };
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime.unwrap_or(mime);

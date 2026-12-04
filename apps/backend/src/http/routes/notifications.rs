@@ -1,10 +1,9 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
-use crate::{
-    error::AppResult, http::auth::AuthUser, http::state::AppState, http::Json,
-    models::StalledTaskAlerts,
-};
+use crate::{http::auth::AuthUser, http::state::AppState, http::Json};
+use common::models::StalledTaskAlerts;
 
 #[utoipa::path(
     get,
@@ -15,7 +14,7 @@ pub async fn get_stalled_task_alerts(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<StalledTaskAlerts>> {
+) -> ApiResult<Json<StalledTaskAlerts>> {
     Ok(Json(state.alert_settings.get(project_id, user.id).await?))
 }
 
@@ -29,7 +28,7 @@ pub async fn save_stalled_task_alerts(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(settings): Json<StalledTaskAlerts>,
-) -> AppResult<Json<StalledTaskAlerts>> {
+) -> ApiResult<Json<StalledTaskAlerts>> {
     Ok(Json(
         state
             .alert_settings

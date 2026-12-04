@@ -1,15 +1,7 @@
-#[cfg(test)]
-extern crate self as project_manager;
+//! The server's entry points over the `common` domain crate: `http` (the REST API,
+//! OAuth and MCP) and `discord` (slash commands and alert delivery). `app` composes
+//! them into one router.
 
 pub mod app;
 pub mod discord;
-pub mod error;
-pub mod events;
 pub mod http;
-pub mod mcp;
-pub mod models;
-pub mod oauth;
-pub mod platform;
-pub mod repositories;
-pub mod services;
-pub mod vocabulary;

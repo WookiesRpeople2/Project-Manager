@@ -4,19 +4,16 @@ use dashmap::DashMap;
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use project_manager::{
-    app,
-    discord::{self, repositories::notifications::PgDiscordNotificationRepository, DiscordChannel},
+use common::{
     events::ProjectEvents,
-    http::{repositories::alert_settings::PgAlertSettingsRepository, state::AppState},
-    oauth::repositories::oauth::PgOAuthRepository,
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
     repositories::{
         features::FeatureRepository, notifications::PgNotificationRepository,
-        projects::ProjectRepository, sprints::SprintRepository, tasks::PgTaskRepository,
+        oauth::PgOAuthRepository, projects::ProjectRepository, sprints::SprintRepository,
+        tasks::PgTaskRepository,
     },
     services::{
         features::Features,
@@ -27,14 +24,20 @@ use project_manager::{
         tasks::Tasks,
     },
 };
+use project_manager::{
+    app,
+    discord::{self, repositories::notifications::PgDiscordNotificationRepository, DiscordChannel},
+    http::{repositories::alert_settings::PgAlertSettingsRepository, state::AppState},
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "project_manager=debug,tower_http=info,sqlx=warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                "project_manager=debug,common=debug,tower_http=info,sqlx=warn".into()
+            }),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();

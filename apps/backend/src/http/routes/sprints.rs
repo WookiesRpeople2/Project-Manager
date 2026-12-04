@@ -1,13 +1,16 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
     models::{
         CreateObjectiveRequest, CreateSprintRequest, OkResponse, Sprint, SprintAutomation,
         SprintDetail, SprintObjective, UpdateObjectiveRequest, UpdateSprintRequest,
@@ -20,20 +23,20 @@ async fn lock_sprint_status(
     tx: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
     sprint_id: Uuid,
-) -> AppResult<SprintStatus> {
+) -> ApiResult<SprintStatus> {
     sqlx::query_scalar("SELECT status FROM sprints WHERE id = $1 AND project_id = $2 FOR UPDATE")
         .bind(sprint_id)
         .bind(project_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound.into())
 }
 
 async fn plan_next_sprint(
     tx: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
     duration_days: i32,
-) -> AppResult<Option<SprintDetail>> {
+) -> ApiResult<Option<SprintDetail>> {
     if duration_days == 0 {
         return Ok(None);
     }
@@ -74,7 +77,7 @@ pub async fn get_sprint_automation(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<SprintAutomation>> {
+) -> ApiResult<Json<SprintAutomation>> {
     require_member(&state, project_id, user.id).await?;
     let duration_days =
         sqlx::query_scalar("SELECT sprint_duration_days FROM projects WHERE id = $1")
@@ -94,14 +97,14 @@ pub async fn save_sprint_automation(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(settings): Json<SprintAutomation>,
-) -> AppResult<Json<SprintAutomation>> {
+) -> ApiResult<Json<SprintAutomation>> {
     if require_member(&state, project_id, user.id).await? != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     if !(0..=90).contains(&settings.duration_days) {
-        return Err(AppError::BadRequest(
-            "Sprint duration must be between 0 and 90 days".into(),
-        ));
+        return Err(
+            AppError::BadRequest("Sprint duration must be between 0 and 90 days".into()).into(),
+        );
     }
 
     let mut tx = state.db.begin().await?;
@@ -125,7 +128,7 @@ pub async fn list_sprints(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<SprintDetail>>> {
+) -> ApiResult<Json<Vec<SprintDetail>>> {
     Ok(Json(state.sprints.list(user.id, project_id).await?))
 }
 
@@ -135,7 +138,7 @@ pub async fn create_sprint(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateSprintRequest>,
-) -> AppResult<Json<SprintDetail>> {
+) -> ApiResult<Json<SprintDetail>> {
     Ok(Json(state.sprints.create(user.id, project_id, body).await?))
 }
 
@@ -148,7 +151,7 @@ pub async fn get_sprint(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<SprintDetail>> {
+) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
     Ok(Json(load_detail(&state.db, project_id, sprint_id).await?))
 }
@@ -163,13 +166,11 @@ pub async fn update_sprint(
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateSprintRequest>,
-) -> AppResult<Json<SprintDetail>> {
+) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
     let existing = load_detail(&state.db, project_id, sprint_id).await?;
     if existing.sprint.status == SprintStatus::Completed {
-        return Err(AppError::BadRequest(
-            "completed sprints are read-only".into(),
-        ));
+        return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
     }
 
     let name = body
@@ -190,9 +191,9 @@ pub async fn update_sprint(
     };
     if let (Some(start), Some(end)) = (starts_on, ends_on) {
         if end < start {
-            return Err(AppError::BadRequest(
-                "ends_on must be on or after starts_on".into(),
-            ));
+            return Err(
+                AppError::BadRequest("ends_on must be on or after starts_on".into()).into(),
+            );
         }
     }
 
@@ -228,15 +229,13 @@ pub async fn delete_sprint(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let mut tx = state.db.begin().await?;
     lock_sprint_schedule(&mut tx, project_id).await?;
     let status = lock_sprint_status(&mut tx, project_id, sprint_id).await?;
     if status == SprintStatus::Active {
-        return Err(AppError::BadRequest(
-            "end the active sprint before deleting".into(),
-        ));
+        return Err(AppError::BadRequest("end the active sprint before deleting".into()).into());
     }
     sqlx::query("DELETE FROM sprints WHERE id = $1 AND project_id = $2")
         .bind(sprint_id)
@@ -259,15 +258,13 @@ pub async fn start_sprint(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<SprintDetail>> {
+) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
     let mut tx = state.db.begin().await?;
     let duration_days = lock_sprint_schedule(&mut tx, project_id).await?;
     let status = lock_sprint_status(&mut tx, project_id, sprint_id).await?;
     if status != SprintStatus::Planned {
-        return Err(AppError::BadRequest(
-            "only planned sprints can be started".into(),
-        ));
+        return Err(AppError::BadRequest("only planned sprints can be started".into()).into());
     }
     let active: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id = $1 AND status = 'active')",
@@ -276,9 +273,9 @@ pub async fn start_sprint(
     .fetch_one(&mut *tx)
     .await?;
     if active {
-        return Err(AppError::BadRequest(
-            "another sprint is already active — end it first".into(),
-        ));
+        return Err(
+            AppError::BadRequest("another sprint is already active — end it first".into()).into(),
+        );
     }
 
     sqlx::query(
@@ -317,14 +314,12 @@ pub async fn end_sprint(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<SprintDetail>> {
+) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
     let mut tx = state.db.begin().await?;
     let duration_days = lock_sprint_schedule(&mut tx, project_id).await?;
     if lock_sprint_status(&mut tx, project_id, sprint_id).await? != SprintStatus::Active {
-        return Err(AppError::BadRequest(
-            "only the active sprint can be ended".into(),
-        ));
+        return Err(AppError::BadRequest("only the active sprint can be ended".into()).into());
     }
     let sprint = sqlx::query_as::<_, Sprint>(&format!(
         "UPDATE sprints SET status = 'completed', ended_at = NOW(),
@@ -364,7 +359,7 @@ pub async fn create_objective(
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateObjectiveRequest>,
-) -> AppResult<Json<SprintObjective>> {
+) -> ApiResult<Json<SprintObjective>> {
     Ok(Json(
         state
             .sprints
@@ -383,13 +378,11 @@ pub async fn update_objective(
     user: AuthUser,
     Path((project_id, sprint_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
     Json(body): Json<UpdateObjectiveRequest>,
-) -> AppResult<Json<SprintObjective>> {
+) -> ApiResult<Json<SprintObjective>> {
     require_member(&state, project_id, user.id).await?;
     let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed && body.title.is_some() {
-        return Err(AppError::BadRequest(
-            "completed sprints are read-only".into(),
-        ));
+        return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
     }
 
     let existing = sqlx::query_as::<_, SprintObjective>(
@@ -444,13 +437,11 @@ pub async fn delete_objective(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, sprint_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed {
-        return Err(AppError::BadRequest(
-            "completed sprints are read-only".into(),
-        ));
+        return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
     }
     let res = sqlx::query("DELETE FROM sprint_objectives WHERE id = $1 AND sprint_id = $2")
         .bind(objective_id)
@@ -458,7 +449,7 @@ pub async fn delete_objective(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     state.events.broadcast(
         project_id,

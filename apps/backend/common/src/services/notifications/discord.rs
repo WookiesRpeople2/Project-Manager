@@ -1,31 +1,11 @@
 use std::future::Future;
 
-use uuid::Uuid;
-
 use crate::{
-    models::{SprintEndingEvent, StalledTaskEvent},
+    models::{DiscordSprintReminder, DiscordStalledTask},
     vocabulary::DiscordTargetKind,
 };
 
 use super::{board_url, stalled_task_age};
-
-#[derive(Debug)]
-pub struct DiscordSprintReminder {
-    pub event: SprintEndingEvent,
-    pub destination_id: Uuid,
-    pub target_kind: DiscordTargetKind,
-    pub channel_id: Option<String>,
-    pub user_id: Option<String>,
-}
-
-#[derive(Debug)]
-pub struct DiscordStalledTask {
-    pub event: StalledTaskEvent,
-    pub destination_id: Uuid,
-    pub target_kind: DiscordTargetKind,
-    pub channel_id: Option<String>,
-    pub user_id: Option<String>,
-}
 
 pub trait DiscordNotificationRepository: Sync {
     fn discord_sprint_reminders(

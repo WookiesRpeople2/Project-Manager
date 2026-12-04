@@ -1,7 +1,7 @@
 //! Model Context Protocol endpoint (Streamable HTTP, JSON responses only).
 //!
 //! MCP clients authenticate with an OAuth access token issued for this endpoint
-//! (see `crate::oauth`) and get the same project-membership checks as the REST API,
+//! (see `crate::http::oauth`) and get the same project-membership checks as the REST API,
 //! because every tool calls the services the REST handlers use.
 
 mod auth;
@@ -19,7 +19,7 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::{
+use common::{
     error::AppError,
     models::{
         CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest, CreateProjectRequest,

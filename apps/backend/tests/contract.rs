@@ -4,46 +4,41 @@ use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use project_manager::{
-    http::{
-        auth, repositories::alert_settings::PgAlertSettingsRepository, router, state::AppState,
-        MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
-    },
+use common::{
     models::UpdateTaskRequest,
-    platform::files::ObjectStore,
     services::notifications::settings::AlertSettings,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
         SprintStatus, TaskPriority,
     },
 };
-use project_manager::{
+use common::{
     repositories::{
         features::FeatureRepository, projects::ProjectRepository, sprints::SprintRepository,
     },
     services::{features::Features, projects::Projects, sprints::Sprints},
 };
+use project_manager::http::{
+    auth, repositories::alert_settings::PgAlertSettingsRepository, router, state::AppState,
+    MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 fn offline_state() -> AppState {
-    let s3 = aws_sdk_s3::Config::builder()
-        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-        .region(aws_sdk_s3::config::Region::new("test"))
-        .build();
     let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
     AppState {
         events: Default::default(),
-        tasks: project_manager::services::tasks::Tasks::new(
-            project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
+        tasks: common::services::tasks::Tasks::new(
+            common::repositories::tasks::PgTaskRepository::new(db.clone()),
             Default::default(),
         ),
         projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
         features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
         sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
         alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
-        oauth: project_manager::services::oauth::OAuth::new(
-            project_manager::oauth::repositories::oauth::PgOAuthRepository::new(db.clone()),
+        oauth: common::services::oauth::OAuth::new(
+            common::repositories::oauth::PgOAuthRepository::new(db.clone()),
             "http://localhost",
         ),
         db,
@@ -59,7 +54,7 @@ fn offline_state() -> AppState {
         discord_callback_url: String::new(),
         integrations_secrets: None,
         oauth_states: Arc::default(),
-        store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
+        store: common::testing::offline_store(),
     }
 }
 
@@ -276,14 +271,12 @@ struct AlertSettingsFixture {
 }
 
 #[async_trait::async_trait]
-impl project_manager::services::notifications::settings::AlertSettingsRepository
-    for AlertSettingsFixture
-{
+impl common::services::notifications::settings::AlertSettingsRepository for AlertSettingsFixture {
     async fn member_role(
         &self,
         project_id: Uuid,
         user_id: Uuid,
-    ) -> project_manager::error::AppResult<Option<MemberRole>> {
+    ) -> common::error::AppResult<Option<MemberRole>> {
         Ok(match (project_id == self.project, user_id) {
             (true, id) if id == self.owner => Some(MemberRole::Owner),
             (true, id) if id == self.member => Some(MemberRole::Member),
@@ -291,7 +284,7 @@ impl project_manager::services::notifications::settings::AlertSettingsRepository
         })
     }
 
-    async fn stalled_task_days(&self, project_id: Uuid) -> project_manager::error::AppResult<i32> {
+    async fn stalled_task_days(&self, project_id: Uuid) -> common::error::AppResult<i32> {
         assert_eq!(project_id, self.project);
         Ok(*self.days.lock().unwrap())
     }
@@ -300,7 +293,7 @@ impl project_manager::services::notifications::settings::AlertSettingsRepository
         &self,
         project_id: Uuid,
         days: i32,
-    ) -> project_manager::error::AppResult<()> {
+    ) -> common::error::AppResult<()> {
         assert_eq!(project_id, self.project);
         *self.days.lock().unwrap() = days;
         Ok(())

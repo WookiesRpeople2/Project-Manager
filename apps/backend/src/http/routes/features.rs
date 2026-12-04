@@ -1,12 +1,15 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
     models::{CreateFeatureRequest, Feature, OkResponse, UpdateFeatureRequest},
 };
 
@@ -15,7 +18,7 @@ pub async fn list_features(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<Feature>>> {
+) -> ApiResult<Json<Vec<Feature>>> {
     Ok(Json(state.features.list(user.id, project_id).await?))
 }
 
@@ -25,7 +28,7 @@ pub async fn create_feature(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateFeatureRequest>,
-) -> AppResult<Json<Feature>> {
+) -> ApiResult<Json<Feature>> {
     Ok(Json(
         state.features.create(user.id, project_id, body).await?,
     ))
@@ -41,7 +44,7 @@ pub async fn update_feature(
     user: AuthUser,
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateFeatureRequest>,
-) -> AppResult<Json<Feature>> {
+) -> ApiResult<Json<Feature>> {
     require_member(&state, project_id, user.id).await?;
     let item = sqlx::query_as::<_, Feature>(
         "UPDATE features SET
@@ -78,7 +81,7 @@ pub async fn delete_feature(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let res = sqlx::query("DELETE FROM features WHERE id = $1 AND project_id = $2")
         .bind(feature_id)
@@ -86,7 +89,7 @@ pub async fn delete_feature(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     state
         .events

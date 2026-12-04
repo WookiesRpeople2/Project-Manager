@@ -104,10 +104,6 @@ fn parse_document(id: &str, body: &[u8]) -> Option<OAuthClient> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/common/mod.rs"]
-mod test_support;
-
-#[cfg(test)]
 mod tests {
     use serde_json::json;
 
@@ -118,8 +114,8 @@ mod tests {
     #[tokio::test]
     async fn cached_metadata_client_can_authorize_and_exchange_a_code() {
         use super::super::{OAuth, TokenRequest};
-        use super::test_support::{challenge, MemoryOAuthRepository, ORIGIN, VERIFIER};
         use crate::models::OAuthAuthorizationRequest;
+        use crate::testing::{challenge, MemoryOAuthRepository, ORIGIN, VERIFIER};
         use std::time::Duration;
 
         const REDIRECT: &str = "http://127.0.0.1:8123/callback";

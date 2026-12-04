@@ -1,3 +1,5 @@
+use crate::http::forms::UploadDocumentForm;
+use crate::http::ApiResult;
 use std::{
     collections::HashMap,
     io::{BufWriter, Cursor, Write},
@@ -13,15 +15,14 @@ use uuid::Uuid;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json, Query},
-    models::{
-        CreateTextDocumentRequest, DocFolder, Document, OkResponse, UpdateDocumentRequest,
-        UploadDocumentForm,
-    },
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
+    models::{CreateTextDocumentRequest, DocFolder, Document, OkResponse, UpdateDocumentRequest},
     platform::files,
     vocabulary::DocumentKind,
 };
@@ -40,7 +41,7 @@ async fn ensure_folder(
     state: &AppState,
     project_id: Uuid,
     folder_id: Option<Uuid>,
-) -> AppResult<()> {
+) -> ApiResult<()> {
     let Some(fid) = folder_id else {
         return Ok(());
     };
@@ -51,7 +52,7 @@ async fn ensure_folder(
             .fetch_optional(&state.db)
             .await?;
     if ok.is_none() {
-        return Err(AppError::BadRequest("invalid folder".into()));
+        return Err(AppError::BadRequest("invalid folder".into()).into());
     }
     Ok(())
 }
@@ -67,7 +68,7 @@ pub async fn list_documents(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Query(q): Query<ListDocsQuery>,
-) -> AppResult<Json<Vec<Document>>> {
+) -> ApiResult<Json<Vec<Document>>> {
     require_member(&state, project_id, user.id).await?;
     let docs = if q.all.unwrap_or(false) {
         sqlx::query_as::<_, Document>(&format!(
@@ -106,7 +107,7 @@ pub async fn upload_document(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Form(form): Form<UploadDocumentForm>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let UploadDocumentForm {
         file,
@@ -165,11 +166,11 @@ pub async fn create_text_document(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateTextDocumentRequest>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
+        return Err(AppError::BadRequest("name required".into()).into());
     }
     ensure_folder(&state, project_id, body.folder_id).await?;
     let content = body.content.unwrap_or_default();
@@ -218,7 +219,7 @@ pub async fn update_document(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateDocumentRequest>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let existing = sqlx::query_as::<_, Document>(&format!(
         "SELECT {DOC_COLS} FROM documents WHERE id = $1 AND project_id = $2"
@@ -282,7 +283,7 @@ pub async fn toggle_pin(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let doc = sqlx::query_as::<_, Document>(&format!(
         "UPDATE documents SET pinned = NOT pinned
@@ -313,7 +314,7 @@ pub async fn delete_document(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let doc: Option<(String,)> =
         sqlx::query_as("SELECT file_path FROM documents WHERE id = $1 AND project_id = $2")
@@ -322,7 +323,7 @@ pub async fn delete_document(
             .fetch_optional(&state.db)
             .await?;
     let Some((path,)) = doc else {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     };
     sqlx::query("DELETE FROM documents WHERE id = $1")
         .bind(doc_id)
@@ -696,7 +697,7 @@ fn markdown_to_pdf(
     title: &str,
     markdown: &str,
     images: &HashMap<Uuid, Vec<u8>>,
-) -> AppResult<Vec<u8>> {
+) -> ApiResult<Vec<u8>> {
     use printpdf::{image_crate, BuiltinFont, Image, ImageTransform, Mm, PdfDocument};
 
     let (doc, page_idx, layer_idx) = PdfDocument::new(title, Mm(210.0), Mm(297.0), "Layer 1");
@@ -881,7 +882,7 @@ pub async fn export_documents_zip(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
 
     let folders = sqlx::query_as::<_, DocFolder>(
@@ -982,7 +983,7 @@ pub async fn raw_document(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
     let doc: Option<(String, String, String)> = sqlx::query_as(
         "SELECT file_path, mime, name FROM documents WHERE id = $1 AND project_id = $2",
@@ -992,7 +993,7 @@ pub async fn raw_document(
     .fetch_optional(&state.db)
     .await?;
     let Some((path, mime, name)) = doc else {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     };
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime.unwrap_or(mime);
@@ -1012,7 +1013,7 @@ pub async fn raw_mockup(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, mockup_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
     let row: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT m.file_path, m.mime FROM task_mockups m
@@ -1024,7 +1025,7 @@ pub async fn raw_mockup(
     .fetch_optional(&state.db)
     .await?;
     let Some((path, mime)) = row else {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     };
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime

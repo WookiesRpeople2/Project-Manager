@@ -1,11 +1,14 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
     models::{
         DiscordChannelOption, DiscordDestination, DiscordGuild, DiscordTargetUpdate,
         DiscordTargetView, ProjectIntegrations, UpdateProjectIntegrations,
@@ -34,17 +37,17 @@ struct DestinationRow {
     label: Option<String>,
 }
 
-fn snowflake(value: &str, field: &str) -> AppResult<String> {
+fn snowflake(value: &str, field: &str) -> ApiResult<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
-        return Err(AppError::BadRequest(format!(
-            "{field} must be a numeric discord snowflake"
-        )));
+        return Err(
+            AppError::BadRequest(format!("{field} must be a numeric discord snowflake")).into(),
+        );
     }
     Ok(trimmed.to_string())
 }
 
-fn validate_target(target: &DiscordTargetUpdate) -> AppResult<()> {
+fn validate_target(target: &DiscordTargetUpdate) -> ApiResult<()> {
     match target.kind {
         DiscordTargetKind::Channel => {
             let guild = target.guild_id.as_deref().ok_or_else(|| {
@@ -74,7 +77,7 @@ fn validate_target(target: &DiscordTargetUpdate) -> AppResult<()> {
 fn destination_view(
     row: DestinationRow,
     secrets: Option<&SecretBox>,
-) -> AppResult<DiscordTargetView> {
+) -> ApiResult<DiscordTargetView> {
     let Some(secrets) = secrets else {
         return Ok(DiscordTargetView {
             id: row.id,
@@ -95,7 +98,7 @@ fn destination_view(
     })
 }
 
-async fn ensure_integrations(state: &AppState, project_id: Uuid) -> AppResult<IntegrationFlags> {
+async fn ensure_integrations(state: &AppState, project_id: Uuid) -> ApiResult<IntegrationFlags> {
     sqlx::query(
         "INSERT INTO project_integrations (project_id) VALUES ($1)
          ON CONFLICT (project_id) DO NOTHING",
@@ -113,13 +116,13 @@ async fn ensure_integrations(state: &AppState, project_id: Uuid) -> AppResult<In
     .bind(project_id)
     .fetch_optional(&state.db)
     .await?
-    .ok_or(AppError::NotFound)
+    .ok_or(AppError::NotFound.into())
 }
 
 async fn load_destinations(
     state: &AppState,
     project_id: Uuid,
-) -> AppResult<Vec<DiscordTargetView>> {
+) -> ApiResult<Vec<DiscordTargetView>> {
     let rows = sqlx::query_as::<_, DestinationRow>(
         "SELECT id, kind, guild_id, channel_id, user_id, label
          FROM project_discord_destinations
@@ -136,7 +139,7 @@ async fn load_destinations(
         .collect()
 }
 
-async fn load_integrations(state: &AppState, project_id: Uuid) -> AppResult<ProjectIntegrations> {
+async fn load_integrations(state: &AppState, project_id: Uuid) -> ApiResult<ProjectIntegrations> {
     let flags = ensure_integrations(state, project_id).await?;
     let discord_targets = load_destinations(state, project_id).await?;
     Ok(ProjectIntegrations {
@@ -152,11 +155,11 @@ async fn replace_destinations(
     state: &AppState,
     project_id: Uuid,
     targets: &[DiscordTargetUpdate],
-) -> AppResult<()> {
+) -> ApiResult<()> {
     if targets.len() > 25 {
-        return Err(AppError::BadRequest(
-            "at most 25 Discord destinations per project".into(),
-        ));
+        return Err(
+            AppError::BadRequest("at most 25 Discord destinations per project".into()).into(),
+        );
     }
     for target in targets {
         validate_target(target)?;
@@ -215,7 +218,7 @@ pub async fn get_integrations(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<ProjectIntegrations>> {
+) -> ApiResult<Json<ProjectIntegrations>> {
     require_member(&state, project_id, user.id).await?;
     Ok(Json(load_integrations(&state, project_id).await?))
 }
@@ -230,14 +233,12 @@ pub async fn save_integrations(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<UpdateProjectIntegrations>,
-) -> AppResult<Json<ProjectIntegrations>> {
+) -> ApiResult<Json<ProjectIntegrations>> {
     if require_member(&state, project_id, user.id).await? != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     if !(0..=30).contains(&body.days_in_column) {
-        return Err(AppError::BadRequest(
-            "days_in_column must be between 0 and 30".into(),
-        ));
+        return Err(AppError::BadRequest("days_in_column must be between 0 and 30".into()).into());
     }
 
     ensure_integrations(&state, project_id).await?;
@@ -277,9 +278,9 @@ pub async fn list_discord_guilds(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<DiscordGuild>>> {
+) -> ApiResult<Json<Vec<DiscordGuild>>> {
     if require_member(&state, project_id, user.id).await? != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     let bot = require_bot(&state)?;
     let user_token = user_discord_token(&state, user.id)
@@ -309,9 +310,9 @@ pub async fn list_discord_channels(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, guild_id)): Path<(Uuid, String)>,
-) -> AppResult<Json<Vec<DiscordChannelOption>>> {
+) -> ApiResult<Json<Vec<DiscordChannelOption>>> {
     if require_member(&state, project_id, user.id).await? != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     snowflake(&guild_id, "guild_id")?;
     let bot = require_bot(&state)?;
@@ -333,9 +334,9 @@ pub async fn list_discord_destinations(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, guild_id)): Path<(Uuid, String)>,
-) -> AppResult<Json<Vec<DiscordDestination>>> {
+) -> ApiResult<Json<Vec<DiscordDestination>>> {
     if require_member(&state, project_id, user.id).await? != MemberRole::Owner {
-        return Err(AppError::Forbidden);
+        return Err(AppError::Forbidden.into());
     }
     snowflake(&guild_id, "guild_id")?;
     let bot = require_bot(&state)?;
@@ -367,15 +368,15 @@ pub async fn list_discord_destinations(
     Ok(Json(destinations))
 }
 
-fn require_bot(state: &AppState) -> AppResult<&DiscordBot> {
-    state.discord.as_ref().ok_or_else(|| {
+fn require_bot(state: &AppState) -> ApiResult<&DiscordBot> {
+    Ok(state.discord.as_ref().ok_or_else(|| {
         AppError::BadRequest(
             "Discord bot is not configured (set DISCORD_BOT_TOKEN / DISCORD_CLIENT_ID)".into(),
         )
-    })
+    })?)
 }
 
-async fn user_discord_token(state: &AppState, user_id: Uuid) -> AppResult<Option<String>> {
+async fn user_discord_token(state: &AppState, user_id: Uuid) -> ApiResult<Option<String>> {
     let row: Option<(Option<String>,)> =
         sqlx::query_as("SELECT discord_access_token FROM users WHERE id = $1")
             .bind(user_id)

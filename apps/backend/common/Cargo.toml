@@ -1,0 +1,39 @@
+[package]
+name = "common"
+version = "0.1.0"
+edition = "2021"
+description = "Domain shared by every entry point: models, services, repositories and platform clients."
+
+[dependencies]
+aes-gcm.workspace = true
+anyhow.workspace = true
+askama.workspace = true
+async-trait.workspace = true
+aws-config.workspace = true
+aws-sdk-s3.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+dashmap.workspace = true
+hex.workspace = true
+httpdate.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[features]
+# In-memory fakes for tests of this crate and of the entry points.
+testing = []
+
+[dev-dependencies]
+common = { workspace = true, features = ["testing"] }

@@ -1,14 +1,17 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
     models::{DocFolder, OkResponse},
 };
 
@@ -21,7 +24,7 @@ pub struct CreateFolderRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateFolderRequest {
     pub name: Option<String>,
-    #[serde(default, deserialize_with = "crate::models::nullable")]
+    #[serde(default, deserialize_with = "common::models::nullable")]
     pub parent_id: Option<Option<Uuid>>,
 }
 
@@ -30,7 +33,7 @@ pub async fn list_folders(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<DocFolder>>> {
+) -> ApiResult<Json<Vec<DocFolder>>> {
     require_member(&state, project_id, user.id).await?;
     let folders = sqlx::query_as::<_, DocFolder>(
         "SELECT id, project_id, parent_id, name, created_at
@@ -49,11 +52,11 @@ pub async fn create_folder(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateFolderRequest>,
-) -> AppResult<Json<DocFolder>> {
+) -> ApiResult<Json<DocFolder>> {
     require_member(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
+        return Err(AppError::BadRequest("name required".into()).into());
     }
     if let Some(parent_id) = body.parent_id {
         let ok: Option<(Uuid,)> =
@@ -63,7 +66,7 @@ pub async fn create_folder(
                 .fetch_optional(&state.db)
                 .await?;
         if ok.is_none() {
-            return Err(AppError::BadRequest("invalid parent folder".into()));
+            return Err(AppError::BadRequest("invalid parent folder".into()).into());
         }
     }
     let folder = sqlx::query_as::<_, DocFolder>(
@@ -96,7 +99,7 @@ pub async fn update_folder(
     user: AuthUser,
     Path((project_id, folder_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateFolderRequest>,
-) -> AppResult<Json<DocFolder>> {
+) -> ApiResult<Json<DocFolder>> {
     require_member(&state, project_id, user.id).await?;
     let existing = sqlx::query_as::<_, DocFolder>(
         "SELECT id, project_id, parent_id, name, created_at
@@ -118,9 +121,7 @@ pub async fn update_folder(
         None => existing.parent_id,
     };
     if parent_id == Some(folder_id) {
-        return Err(AppError::BadRequest(
-            "folder cannot be its own parent".into(),
-        ));
+        return Err(AppError::BadRequest("folder cannot be its own parent".into()).into());
     }
     if let Some(pid) = parent_id {
         let ok: Option<(Uuid,)> =
@@ -130,7 +131,7 @@ pub async fn update_folder(
                 .fetch_optional(&state.db)
                 .await?;
         if ok.is_none() {
-            return Err(AppError::BadRequest("invalid parent folder".into()));
+            return Err(AppError::BadRequest("invalid parent folder".into()).into());
         }
     }
 
@@ -164,7 +165,7 @@ pub async fn delete_folder(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, folder_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     // Documents in this folder become root (ON DELETE SET NULL).
     // Child folders cascade.
@@ -174,7 +175,7 @@ pub async fn delete_folder(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     state
         .events

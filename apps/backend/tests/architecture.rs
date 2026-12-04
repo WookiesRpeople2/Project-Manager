@@ -3,51 +3,39 @@ use std::{fs, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{ext::IdentExt, visit::Visit, UseTree};
 
-// Roots which are shared by all layers live at src/ (for example, models and error).
-// Add a row here when a layer needs another dependency restriction.
+// Each row names a module directory, relative to apps/backend, and the path
+// prefixes its files may not use. `crate::` is the crate the directory belongs to:
+// `common/src` is the shared domain crate, `src` the entry-point crate.
+// Cargo already stops `common` from using the entry points, because it does not
+// depend on them. Add a row here when a module needs another restriction.
 const RULES: &[(&str, &[&str])] = &[
     (
-        "platform",
-        &[
-            "repositories",
-            "services",
-            "http",
-            "discord",
-            "mcp",
-            "oauth",
-            "axum",
-            "tower_http",
-        ],
+        "common/src/platform",
+        &["crate::repositories", "crate::services"],
     ),
+    ("common/src/repositories", &["crate::services"]),
+    ("common/src/services", &["sqlx"]),
+    ("src/discord", &["crate::http", "common::repositories"]),
+    ("src/http", &["crate::discord"]),
     (
-        "repositories",
+        "src/http/mcp",
         &[
-            "services",
-            "http",
-            "discord",
-            "mcp",
-            "oauth",
-            "axum",
-            "tower_http",
-        ],
-    ),
-    (
-        "services",
-        &[
-            "http",
-            "discord",
-            "mcp",
-            "oauth",
-            "axum",
-            "tower_http",
+            "crate::http::oauth",
+            "crate::http::repositories",
+            "crate::http::routes",
+            "crate::http::state",
+            "common::repositories",
             "sqlx",
         ],
     ),
-    ("discord", &["http", "mcp", "oauth", "repositories"]),
-    ("http", &["discord", "mcp", "oauth"]),
-    ("mcp", &["http", "discord", "oauth", "repositories", "sqlx"]),
-    ("oauth", &["http", "discord", "mcp", "repositories"]),
 ];
+
+/// Dependencies `common` may not declare, so it stays free of any entry point's framework.
+const COMMON_FORBIDDEN_DEPENDENCIES: &[&str] = &["axum", "axum_typed_multipart", "tower-http"];
+
+fn rule(directory: &str) -> &'static [&'static str] {
+    RULES.iter().find(|rule| rule.0 == directory).unwrap().1
+}
 
 struct Dependencies {
     depth: usize,
@@ -68,17 +56,28 @@ impl Dependencies {
     }
 
     fn path(&mut self, segments: &[String]) {
-        let root = self
-            .crate_path(segments)
-            .and_then(|offset| segments.get(offset))
-            .or_else(|| {
-                segments
-                    .first()
-                    .filter(|name| matches!(name.as_str(), "axum" | "tower_http" | "sqlx"))
-            });
-        if let Some(root) = root.filter(|root| self.forbidden.contains(&root.as_str())) {
-            self.violations.push(root.clone());
+        let path = match self.crate_path(segments) {
+            Some(offset) => std::iter::once("crate")
+                .chain(segments[offset..].iter().map(String::as_str))
+                .collect::<Vec<_>>(),
+            None if matches!(segments.first().map(String::as_str), Some("super")) => return,
+            None => segments.iter().map(String::as_str).collect(),
+        };
+        for forbidden in self.forbidden {
+            let prefix: Vec<_> = forbidden.split("::").collect();
+            if path.starts_with(&prefix) {
+                self.violations.push((*forbidden).into());
+            }
         }
+    }
+
+    /// Whether a macro token could start a path this checker cares about.
+    fn starts_path(&self, ident: &str) -> bool {
+        matches!(ident, "crate" | "super")
+            || self
+                .forbidden
+                .iter()
+                .any(|forbidden| forbidden.split("::").next() == Some(ident))
     }
 
     fn imported_path(&mut self, segments: &[String]) {
@@ -99,12 +98,7 @@ impl Dependencies {
         while let Some(token) = tokens.get(index) {
             match token {
                 TokenTree::Group(group) => self.macro_paths(group.stream()),
-                TokenTree::Ident(ident)
-                    if matches!(
-                        ident.unraw().to_string().as_str(),
-                        "crate" | "super" | "axum" | "tower_http" | "sqlx"
-                    ) =>
-                {
+                TokenTree::Ident(ident) if self.starts_path(&ident.unraw().to_string()) => {
                     let mut path = vec![ident.unraw().to_string()];
                     while let [TokenTree::Punct(first), TokenTree::Punct(second), TokenTree::Ident(next), ..] =
                         &tokens[index + 1..]
@@ -216,62 +210,90 @@ fn check_directory(
 
 #[test]
 fn layers_only_depend_in_the_allowed_direction() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let backend = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut errors = Vec::new();
-    for (layer, forbidden) in RULES {
-        check_directory(&src.join(layer), 1, forbidden, &mut errors);
+    for (directory, forbidden) in RULES {
+        let depth = directory
+            .split('/')
+            .skip_while(|part| *part != "src")
+            .count()
+            - 1;
+        check_directory(&backend.join(directory), depth, forbidden, &mut errors);
     }
     errors.sort();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[test]
-fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
-    let forbidden = |layer| RULES.iter().find(|rule| rule.0 == layer).unwrap().1;
+fn common_does_not_depend_on_an_entry_point_framework() {
+    let manifest =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("common/Cargo.toml"))
+            .unwrap();
+    let declared: Vec<_> = manifest
+        .lines()
+        .filter_map(|line| line.split(['=', '.', ' ']).next())
+        .collect();
+    for dependency in COMMON_FORBIDDEN_DEPENDENCIES {
+        assert!(
+            !declared.contains(dependency),
+            "common must not depend on {dependency}"
+        );
+    }
+}
 
+#[test]
+fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
     assert_eq!(
         violations(
             "use crate::{r#services as s, repositories::{self as r}};",
             1,
-            forbidden("platform")
+            rule("common/src/platform")
         ),
-        ["repositories", "services"]
+        ["crate::repositories", "crate::services"]
     );
     assert_eq!(
         violations(
             "mod child { pub use super::super::services::*; }",
             1,
-            forbidden("repositories")
+            rule("common/src/repositories")
         ),
-        ["services"]
+        ["crate::services"]
     );
     assert_eq!(
         violations(
-            "fn handler() -> (crate::http::Type, crate::discord::Type) { todo!() }",
+            "fn handler() -> (crate::http::Type, common::repositories::Type) { todo!() }",
             2,
-            forbidden("services")
+            rule("src/discord")
         ),
-        ["discord", "http"]
+        ["common::repositories", "crate::http"]
     );
     assert!(violations(
         "use crate::{platform::discord::Client, repositories::notifications::Store};",
         1,
-        forbidden("services")
+        rule("common/src/services")
     )
     .is_empty());
 }
 
 #[test]
 fn dependency_rules_handle_macros_and_crate_root_imports() {
-    let services = RULES.iter().find(|rule| rule.0 == "services").unwrap().1;
+    let services = rule("common/src/services");
     assert_eq!(violations("use sqlx::PgPool;", 1, services), ["sqlx"]);
     assert_eq!(
         violations(
-            "const _: () = { dbg!(crate::r#http::THING); };",
+            "const _: () = { dbg!(sqlx::query(\"SELECT 1\")); };",
             2,
             services
         ),
-        ["http"]
+        ["sqlx"]
+    );
+    assert_eq!(
+        violations(
+            "const _: () = { dbg!(crate::r#discord::THING); };",
+            2,
+            rule("src/http")
+        ),
+        ["crate::discord"]
     );
     for import in [
         "use crate as backend;",
@@ -287,42 +309,65 @@ fn dependency_rules_handle_macros_and_crate_root_imports() {
 }
 
 #[test]
-fn discord_repositories_query_the_database_but_not_shared_repositories() {
-    let discord = RULES.iter().find(|rule| rule.0 == "discord").unwrap().1;
+fn discord_declares_repositories_with_the_macro_but_not_shared_ones() {
+    let discord = rule("src/discord");
+    assert!(violations(
+        "common::repository! { pub struct Store; impl Port { fn get() -> anyhow::Result<()> { query execute \"SELECT 1\" } } }",
+        2,
+        discord
+    )
+    .is_empty());
     assert!(violations("use sqlx::{FromRow, PgPool};", 2, discord).is_empty());
     assert_eq!(
         violations(
-            "use crate::repositories::notifications::PgNotificationRepository;",
+            "use common::repositories::notifications::PgNotificationRepository;",
             2,
             discord
         ),
-        ["repositories"]
+        ["common::repositories"]
     );
 }
 
 #[test]
-fn mcp_and_oauth_only_share_code_through_services() {
-    let rule = |layer| RULES.iter().find(|rule| rule.0 == layer).unwrap().1;
+fn http_and_discord_never_reach_into_each_other() {
+    assert_eq!(
+        violations("use crate::discord::router;", 1, rule("src/http")),
+        ["crate::discord"]
+    );
+    assert_eq!(
+        violations("use crate::http::state::AppState;", 1, rule("src/discord")),
+        ["crate::http"]
+    );
+}
+
+#[test]
+fn mcp_shares_oauth_with_the_rest_of_http_only_through_services() {
+    let mcp = rule("src/http/mcp");
     assert_eq!(
         violations(
-            "use crate::{http::routes::projects, oauth::router, services::projects::Projects};",
-            1,
-            rule("mcp")
+            "use crate::http::{oauth::router, routes::projects, state::AppState};",
+            2,
+            mcp
         ),
-        ["http", "oauth"]
+        [
+            "crate::http::oauth",
+            "crate::http::routes",
+            "crate::http::state"
+        ]
     );
-    assert_eq!(violations("use sqlx::PgPool;", 1, rule("mcp")), ["sqlx"]);
     assert_eq!(
         violations(
-            "use crate::{mcp::McpState, http::auth::AuthUser, services::oauth::OAuth};",
-            1,
-            rule("oauth")
+            "use common::repositories::oauth::PgOAuthRepository;",
+            2,
+            mcp
         ),
-        ["http", "mcp"]
+        ["common::repositories"]
     );
-    assert!(violations("use sqlx::PgPool;", 2, rule("oauth")).is_empty());
-    assert_eq!(
-        violations("use crate::{mcp, oauth};", 1, rule("services")),
-        ["mcp", "oauth"]
-    );
+    assert_eq!(violations("use sqlx::PgPool;", 2, mcp), ["sqlx"]);
+    assert!(violations(
+        "use crate::http::{ApiError, Json}; use common::services::oauth::OAuth;",
+        2,
+        mcp
+    )
+    .is_empty());
 }

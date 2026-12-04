@@ -3,8 +3,6 @@
 //! OAuth wire formats rather than the app's JSON API, so they stay out of OpenAPI.
 //! The authorization endpoint itself is the SPA consent page at `/oauth/authorize`.
 
-pub mod repositories;
-
 use axum::{
     body::Bytes,
     extract::{rejection::FormRejection, State},
@@ -19,7 +17,7 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
 
-use crate::services::oauth::{
+use common::services::oauth::{
     ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
     AUTH_METHODS, GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
 };

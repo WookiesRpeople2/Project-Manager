@@ -1,3 +1,4 @@
+use crate::http::ApiResult;
 use axum::extract::State;
 use chrono::{Duration, Utc};
 use rand::{distributions::Alphanumeric, Rng};
@@ -6,10 +7,12 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::AuthUser,
     http::state::{AppState, OAuthPending},
     http::{Json, Query, Redirect},
+};
+use common::{
+    error::AppError,
     models::{GithubStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
 };
 
@@ -48,7 +51,7 @@ fn sanitize_return_to(path: Option<&str>) -> String {
 pub async fn github_status(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<GithubStatus>> {
+) -> ApiResult<Json<GithubStatus>> {
     let row: Option<(Option<String>,)> =
         sqlx::query_as("SELECT github_login FROM users WHERE id = $1")
             .bind(user.id)
@@ -68,7 +71,7 @@ pub async fn github_start(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<StartOAuthRequest>,
-) -> AppResult<Json<StartOAuthResponse>> {
+) -> ApiResult<Json<StartOAuthResponse>> {
     let (client_id, _) = state.github_oauth_creds()?;
     let state_key: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
@@ -123,10 +126,10 @@ pub async fn github_callback(
     }
 }
 
-async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redirect> {
+async fn handle_callback(state: &AppState, q: CallbackQuery) -> ApiResult<Redirect> {
     if let Some(err) = q.error {
         let desc = q.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
+        return Err(AppError::BadRequest(desc).into());
     }
     let code = q
         .code
@@ -144,7 +147,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
         .ok_or_else(|| AppError::BadRequest("invalid or expired OAuth state".into()))?;
 
     if pending.expires_at < Utc::now() {
-        return Err(AppError::BadRequest("OAuth state expired".into()));
+        return Err(AppError::BadRequest("OAuth state expired".into()).into());
     }
 
     let (client_id, client_secret) = state.github_oauth_creds()?;
@@ -165,9 +168,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 
     if !token_res.status().is_success() {
         let body = token_res.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(format!(
-            "GitHub token exchange failed: {body}"
-        )));
+        return Err(AppError::BadRequest(format!("GitHub token exchange failed: {body}")).into());
     }
 
     let token_body: TokenResponse = token_res
@@ -177,7 +178,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 
     if let Some(err) = token_body.error {
         let desc = token_body.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
+        return Err(AppError::BadRequest(desc).into());
     }
 
     let access_token = token_body
@@ -230,7 +231,7 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 pub async fn github_disconnect(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     sqlx::query(
         "UPDATE users SET
             github_id = NULL,
@@ -244,7 +245,7 @@ pub async fn github_disconnect(
     Ok(Json(OkResponse { ok: true }))
 }
 
-pub async fn user_github_token(state: &AppState, user_id: Uuid) -> AppResult<Option<String>> {
+pub async fn user_github_token(state: &AppState, user_id: Uuid) -> ApiResult<Option<String>> {
     let row: Option<(Option<String>,)> =
         sqlx::query_as("SELECT github_access_token FROM users WHERE id = $1")
             .bind(user_id)

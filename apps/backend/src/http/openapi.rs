@@ -7,7 +7,8 @@ use utoipa::{
     Modify, OpenApi as DeriveOpenApi,
 };
 
-use crate::{events::ProjectEvent, http::SCHEMAS_EXTENSION};
+use crate::http::SCHEMAS_EXTENSION;
+use common::events::ProjectEvent;
 
 const FORM_URLENCODED: &str = "application/x-www-form-urlencoded";
 const FORM_DATA: &str = "multipart/form-data";

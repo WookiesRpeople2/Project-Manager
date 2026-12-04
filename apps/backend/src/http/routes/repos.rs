@@ -1,11 +1,14 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
     models::{CreateRepoRequest, OkResponse, ProjectRepo, UpdateRepoRequest},
     vocabulary::RepoKind,
 };
@@ -15,7 +18,7 @@ pub async fn list_repos(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<ProjectRepo>>> {
+) -> ApiResult<Json<Vec<ProjectRepo>>> {
     require_member(&state, project_id, user.id).await?;
     let repos = sqlx::query_as::<_, ProjectRepo>(
         "SELECT id, project_id, name, kind, github_repo, local_path, created_at,
@@ -36,11 +39,11 @@ pub async fn create_repo(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateRepoRequest>,
-) -> AppResult<Json<ProjectRepo>> {
+) -> ApiResult<Json<ProjectRepo>> {
     require_member(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
+        return Err(AppError::BadRequest("name required".into()).into());
     }
 
     let (github_repo, github_token, local_path) = match body.kind {
@@ -97,7 +100,7 @@ pub async fn update_repo(
     user: AuthUser,
     Path((project_id, repo_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateRepoRequest>,
-) -> AppResult<Json<ProjectRepo>> {
+) -> ApiResult<Json<ProjectRepo>> {
     require_member(&state, project_id, user.id).await?;
     let existing = sqlx::query_as::<_, (RepoKind,)>(
         "SELECT kind FROM project_repos WHERE id = $1 AND project_id = $2",
@@ -131,10 +134,10 @@ pub async fn update_repo(
         .filter(|s| !s.is_empty());
 
     if existing.0 == RepoKind::Github && github_repo.is_none() && body.github_repo.is_some() {
-        return Err(AppError::BadRequest("github_repo cannot be empty".into()));
+        return Err(AppError::BadRequest("github_repo cannot be empty".into()).into());
     }
     if existing.0 == RepoKind::Local && local_path.is_none() && body.local_path.is_some() {
-        return Err(AppError::BadRequest("local_path cannot be empty".into()));
+        return Err(AppError::BadRequest("local_path cannot be empty".into()).into());
     }
 
     let repo = sqlx::query_as::<_, ProjectRepo>(
@@ -173,7 +176,7 @@ pub async fn delete_repo(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, repo_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let res = sqlx::query("DELETE FROM project_repos WHERE id = $1 AND project_id = $2")
         .bind(repo_id)
@@ -181,7 +184,7 @@ pub async fn delete_repo(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     Ok(Json(OkResponse { ok: true }))
 }

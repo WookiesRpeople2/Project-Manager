@@ -7,12 +7,12 @@
     "dev": "node scripts/dev.ts",
     "build": "cargo build --release",
     "openapi": "cargo run --quiet --bin export_openapi",
-    "lint": "cargo clippy --all-targets -- -D warnings",
-    "lint:fix": "cargo clippy --all-targets --fix --allow-dirty --allow-staged -- -D warnings",
-    "format": "cargo fmt",
-    "format:check": "cargo fmt --check",
-    "typecheck": "tsc --noEmit && cargo check --all-targets",
-    "test": "cargo test"
+    "lint": "cargo clippy --workspace --all-targets -- -D warnings",
+    "lint:fix": "cargo clippy --workspace --all-targets --fix --allow-dirty --allow-staged -- -D warnings",
+    "format": "cargo fmt --all",
+    "format:check": "cargo fmt --all --check",
+    "typecheck": "tsc --noEmit && cargo check --workspace --all-targets",
+    "test": "cargo test --workspace"
   },
   "devDependencies": {
     "@types/node": "catalog:",

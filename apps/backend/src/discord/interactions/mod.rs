@@ -13,7 +13,7 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{error::AppError, platform::discord::DiscordBot, services::tasks::Tasks};
+use common::{error::AppError, platform::discord::DiscordBot, services::tasks::Tasks};
 
 use self::{
     autocomplete::task_choices,
@@ -215,9 +215,7 @@ mod tests {
         let response = interact(
             State(DiscordState {
                 tasks: Tasks::closed(),
-                discord: Some(crate::platform::discord::DiscordBot::with_interactions_key(
-                    key,
-                )),
+                discord: Some(common::platform::discord::DiscordBot::with_interactions_key(key)),
             }),
             headers,
             body.into(),

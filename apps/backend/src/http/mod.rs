@@ -1,4 +1,7 @@
 pub mod auth;
+pub mod forms;
+pub mod mcp;
+pub mod oauth;
 mod openapi;
 pub mod repositories;
 pub mod router;
@@ -25,7 +28,7 @@ use utoipa::{
     IntoResponses, ToSchema,
 };
 
-use crate::{
+use common::{
     error::AppError,
     models::{self, ErrorResponse},
 };
@@ -88,7 +91,7 @@ where
     T: DeserializeOwned,
     S: Send + Sync,
 {
-    type Rejection = AppError;
+    type Rejection = ApiError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         let axum::Json(body) = axum::Json::from_request(request, state)
@@ -111,7 +114,7 @@ where
     T: DeserializeOwned,
     S: Send + Sync,
 {
-    type Rejection = AppError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let axum::extract::Query(query) = axum::extract::Query::from_request_parts(parts, state)
@@ -128,7 +131,7 @@ where
     T: TryFromMultipartWithState<S>,
     S: Send + Sync,
 {
-    type Rejection = AppError;
+    type Rejection = ApiError;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         let TypedMultipart(form) = TypedMultipart::from_request(request, state).await.map_err(
@@ -236,22 +239,39 @@ impl IntoResponses for Redirect {
     }
 }
 
-impl IntoResponses for AppError {
+/// An [`AppError`] on its way out as an HTTP response. `?` converts any error that
+/// converts into `AppError`, so handlers return [`ApiResult`] and propagate service errors.
+#[derive(Debug)]
+pub struct ApiError(pub AppError);
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<E: Into<AppError>> From<E> for ApiError {
+    fn from(error: E) -> Self {
+        Self(error.into())
+    }
+}
+
+impl IntoResponses for ApiError {
     fn responses() -> ResponseDocs {
         json_response::<ErrorResponse>("default", "Error", Ref::from_schema_name("ErrorResponse"))
     }
 }
 
-impl IntoResponse for crate::error::AppError {
+impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        use crate::{error::AppError, models::ErrorResponse};
-
-        let (status, msg) = match &self {
-            AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
+        let (status, msg) = match self.0 {
+            AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized".into()),
             AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden".into()),
             AppError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
-            AppError::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, m.clone()),
+            AppError::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, m),
             AppError::Sqlx(e) => {
                 tracing::error!("db error: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
@@ -260,7 +280,7 @@ impl IntoResponse for crate::error::AppError {
                 tracing::error!("error: {e:#}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error".into())
             }
-            AppError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m.clone()),
+            AppError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
         (status, axum::Json(ErrorResponse { error: msg })).into_response()
     }

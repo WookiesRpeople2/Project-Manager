@@ -1,48 +1,16 @@
-use sqlx::{FromRow, PgPool};
-use uuid::Uuid;
-
-use crate::{
-    models::{SprintEndingEvent, StalledTaskEvent},
-    services::notifications::discord::{
-        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
-    },
-    vocabulary::DiscordTargetKind,
+use common::{
+    models::{DiscordSprintReminder, DiscordStalledTask},
+    services::notifications::discord::DiscordNotificationRepository,
 };
 
-#[derive(Clone)]
-pub struct PgDiscordNotificationRepository {
-    db: PgPool,
-}
+common::repository! {
+    /// Finds the sprint reminders and stalled-task alerts due for each Discord
+    /// destination, and records each delivery so it happens once.
+    pub struct PgDiscordNotificationRepository;
 
-impl PgDiscordNotificationRepository {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
-    }
-}
-
-#[derive(FromRow)]
-struct SprintReminderRow {
-    #[sqlx(flatten)]
-    event: SprintEndingEvent,
-    destination_id: Uuid,
-    target_kind: DiscordTargetKind,
-    channel_id: Option<String>,
-    user_id: Option<String>,
-}
-
-#[derive(FromRow)]
-struct StalledTaskRow {
-    #[sqlx(flatten)]
-    event: StalledTaskEvent,
-    destination_id: Uuid,
-    target_kind: DiscordTargetKind,
-    channel_id: Option<String>,
-    user_id: Option<String>,
-}
-
-impl DiscordNotificationRepository for PgDiscordNotificationRepository {
-    async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>> {
-        let rows: Vec<SprintReminderRow> = sqlx::query_as(
+    impl DiscordNotificationRepository {
+        fn discord_sprint_reminders() -> anyhow::Result<Vec<DiscordSprintReminder>> {
+            query_as fetch_all
             "SELECT s.id AS sprint_id, s.name AS sprint_name, s.ends_on, p.id AS project_id,
                     p.name AS project_name, d.id AS destination_id, d.kind AS target_kind,
                     d.channel_id, d.user_id
@@ -53,24 +21,11 @@ impl DiscordNotificationRepository for PgDiscordNotificationRepository {
              WHERE s.status = 'active'
                AND s.ends_on IS NOT NULL
                AND s.ends_on = CURRENT_DATE + 1
-               AND i.discord_enabled",
-        )
-        .fetch_all(&self.db)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| DiscordSprintReminder {
-                event: row.event,
-                destination_id: row.destination_id,
-                target_kind: row.target_kind,
-                channel_id: row.channel_id,
-                user_id: row.user_id,
-            })
-            .collect())
-    }
+               AND i.discord_enabled"
+        }
 
-    async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>> {
-        let rows: Vec<StalledTaskRow> = sqlx::query_as(
+        fn discord_stalled_tasks() -> anyhow::Result<Vec<DiscordStalledTask>> {
+            query_as fetch_all
             "SELECT t.id AS task_id, t.task_number, t.title, c.name AS column_name,
                     t.column_entered_at, p.id AS project_id, p.name AS project_name,
                     p.stalled_task_days, a.name AS assignee_name,
@@ -91,32 +46,14 @@ impl DiscordNotificationRepository for PgDiscordNotificationRepository {
                    ORDER BY last_column.position DESC, last_column.created_at DESC, last_column.id DESC
                    LIMIT 1
                )
-               AND t.column_entered_at <= NOW() - make_interval(days => p.stalled_task_days)",
-        )
-        .fetch_all(&self.db)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| DiscordStalledTask {
-                event: row.event,
-                destination_id: row.destination_id,
-                target_kind: row.target_kind,
-                channel_id: row.channel_id,
-                user_id: row.user_id,
-            })
-            .collect())
-    }
+               AND t.column_entered_at <= NOW() - make_interval(days => p.stalled_task_days)"
+        }
 
-    async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool> {
-        let inserted = sqlx::query(
+        fn claim(kind: &str, dedupe_key: &str) -> anyhow::Result<bool> {
+            query execute
             "INSERT INTO email_dispatches (kind, dedupe_key) VALUES ($1, $2)
-             ON CONFLICT (dedupe_key) DO NOTHING",
-        )
-        .bind(kind)
-        .bind(dedupe_key)
-        .execute(&self.db)
-        .await?
-        .rows_affected();
-        Ok(inserted > 0)
+             ON CONFLICT (dedupe_key) DO NOTHING"
+                => |done| done.rows_affected() > 0
+        }
     }
 }

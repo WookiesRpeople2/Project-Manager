@@ -1,11 +1,14 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
     models::{CreateRoadmapItemRequest, OkResponse, RoadmapItem, UpdateRoadmapItemRequest},
     vocabulary::RoadmapStatus,
 };
@@ -17,7 +20,7 @@ pub async fn list_roadmap_items(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<RoadmapItem>>> {
+) -> ApiResult<Json<Vec<RoadmapItem>>> {
     require_member(&state, project_id, user.id).await?;
     let items = sqlx::query_as::<_, RoadmapItem>(&format!(
         "SELECT {ITEM_COLS} FROM roadmap_items
@@ -36,11 +39,11 @@ pub async fn create_roadmap_item(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateRoadmapItemRequest>,
-) -> AppResult<Json<RoadmapItem>> {
+) -> ApiResult<Json<RoadmapItem>> {
     require_member(&state, project_id, user.id).await?;
     let title = body.title.trim();
     if title.is_empty() {
-        return Err(AppError::BadRequest("title required".into()));
+        return Err(AppError::BadRequest("title required".into()).into());
     }
     let status = body.status.unwrap_or(RoadmapStatus::Planned);
     let color = body
@@ -57,7 +60,7 @@ pub async fn create_roadmap_item(
                 .fetch_optional(&state.db)
                 .await?;
         if ok.is_none() {
-            return Err(AppError::BadRequest("sprint not found".into()));
+            return Err(AppError::BadRequest("sprint not found".into()).into());
         }
     }
 
@@ -100,7 +103,7 @@ pub async fn update_roadmap_item(
     user: AuthUser,
     Path((project_id, item_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateRoadmapItemRequest>,
-) -> AppResult<Json<RoadmapItem>> {
+) -> ApiResult<Json<RoadmapItem>> {
     require_member(&state, project_id, user.id).await?;
 
     let existing = sqlx::query_as::<_, RoadmapItem>(&format!(
@@ -147,7 +150,7 @@ pub async fn update_roadmap_item(
                 .fetch_optional(&state.db)
                 .await?;
         if ok.is_none() {
-            return Err(AppError::BadRequest("sprint not found".into()));
+            return Err(AppError::BadRequest("sprint not found".into()).into());
         }
     }
 
@@ -189,7 +192,7 @@ pub async fn delete_roadmap_item(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, item_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     let res = sqlx::query("DELETE FROM roadmap_items WHERE id = $1 AND project_id = $2")
         .bind(item_id)
@@ -197,7 +200,7 @@ pub async fn delete_roadmap_item(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     Ok(Json(OkResponse { ok: true }))
 }

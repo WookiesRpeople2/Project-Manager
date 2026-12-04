@@ -97,43 +97,31 @@ impl Tasks {
         Ok(())
     }
 
-    pub(crate) async fn projects(
-        &self,
-        user_id: Uuid,
-        query: String,
-    ) -> AppResult<Vec<(Uuid, String)>> {
+    pub async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
         self.repository.projects(user_id, query).await
     }
 
-    pub(crate) async fn columns(
-        &self,
-        project_id: Uuid,
-        query: String,
-    ) -> AppResult<Vec<(Uuid, String)>> {
+    pub async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
         self.repository.columns(project_id, query).await
     }
 
-    pub(crate) async fn tasks(
-        &self,
-        project_id: Uuid,
-        query: String,
-    ) -> AppResult<Vec<(i32, String)>> {
+    pub async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>> {
         self.repository.tasks(project_id, query).await
     }
 
-    pub(crate) async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid> {
+    pub async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid> {
         self.repository.linked_user(discord_id).await
     }
 
-    pub(crate) async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>> {
+    pub async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>> {
         self.repository.active_sprint(project_id).await
     }
 
-    pub(crate) async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid> {
+    pub async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid> {
         self.repository.task_id(project_id, number).await
     }
 
-    pub(crate) async fn columns_named(
+    pub async fn columns_named(
         &self,
         project_id: Uuid,
         name: &str,
@@ -142,17 +130,17 @@ impl Tasks {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl Tasks {
-    pub(crate) fn closed() -> Self {
+    pub fn closed() -> Self {
         Self::new(ClosedRepository, ProjectEvents::default())
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 struct ClosedRepository;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 #[async_trait::async_trait]
 impl TaskRepository for ClosedRepository {
     async fn member_role(&self, _: Uuid, _: Uuid) -> AppResult<Option<MemberRole>> {

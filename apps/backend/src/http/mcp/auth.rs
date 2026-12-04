@@ -10,9 +10,10 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::services::oauth::{OAuth, MCP_SCOPE};
+use common::services::oauth::{OAuth, MCP_SCOPE};
 
 use super::McpState;
+use crate::http::ApiError;
 
 /// A user authenticated by an OAuth access token issued for the MCP endpoint.
 /// Login tokens are not accepted: MCP servers must only accept tokens issued for them.
@@ -40,7 +41,7 @@ impl FromRequestParts<McpState> for McpUser {
                 &state.oauth,
                 Some("the access token is invalid or expired"),
             )),
-            Err(error) => Err(error.into_response()),
+            Err(error) => Err(ApiError(error).into_response()),
         }
     }
 }

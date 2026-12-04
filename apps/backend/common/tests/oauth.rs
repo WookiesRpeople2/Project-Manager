@@ -1,15 +1,13 @@
-mod common;
-
 use std::sync::{
     atomic::{AtomicI64, Ordering},
     Arc,
 };
 
 use chrono::{Duration, Utc};
-use common::{
+use common::testing::{
     challenge, oauth, MemoryOAuthRepository, CALLBACK as CLAUDE_CALLBACK, ORIGIN, VERIFIER,
 };
-use project_manager::{
+use common::{
     models::OAuthAuthorizationRequest,
     services::oauth::{
         ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
@@ -213,7 +211,7 @@ async fn users_see_and_revoke_their_connected_apps() {
         .exchange(code_exchange(&client_id, &code))
         .await
         .unwrap();
-    let other_token = common::access_token(&oauth, someone_else).await;
+    let other_token = common::testing::access_token(&oauth, someone_else).await;
 
     let apps = oauth.connected_apps(user).await.unwrap();
     assert_eq!(apps.len(), 1);
@@ -624,7 +622,7 @@ async fn tokens_are_only_accepted_by_the_mcp_server_they_were_issued_for() {
     let other = OAuth::new(shared, "https://other.example.com");
     let user = Uuid::new_v4();
 
-    let token = common::access_token(&issuing, user).await;
+    let token = common::testing::access_token(&issuing, user).await;
     assert_eq!(issuing.authenticate(&token).await.unwrap(), Some(user));
     assert_eq!(other.authenticate(&token).await.unwrap(), None);
 }

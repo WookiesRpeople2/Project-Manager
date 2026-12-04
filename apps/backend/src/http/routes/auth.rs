@@ -1,11 +1,14 @@
+use crate::http::ApiResult;
 use axum::extract::State;
 use sqlx::Row;
 
 use crate::{
-    error::{AppError, AppResult},
     http::auth::{create_token, hash_password, verify_password, AuthUser},
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
     models::{
         AuthResponse, LoginRequest, OkResponse, RegisterRequest, RegisterResponse,
         ResendVerificationRequest, User, VerifyEmailRequest,
@@ -22,11 +25,12 @@ use crate::{
 pub async fn register(
     State(state): State<AppState>,
     Json(body): Json<RegisterRequest>,
-) -> AppResult<Json<RegisterResponse>> {
+) -> ApiResult<Json<RegisterResponse>> {
     if body.email.trim().is_empty() || body.password.len() < 6 {
         return Err(AppError::BadRequest(
             "email required and password must be at least 6 characters".into(),
-        ));
+        )
+        .into());
     }
 
     let email = body.email.trim().to_lowercase();
@@ -101,7 +105,7 @@ pub async fn register(
 pub async fn login(
     State(state): State<AppState>,
     Json(body): Json<LoginRequest>,
-) -> AppResult<Json<AuthResponse>> {
+) -> ApiResult<Json<AuthResponse>> {
     let row = sqlx::query(
         "SELECT id, email, name, password_hash, created_at, email_verified_at
          FROM users WHERE email = $1",
@@ -113,13 +117,11 @@ pub async fn login(
 
     let hash: String = row.get("password_hash");
     if !verify_password(&body.password, &hash)? {
-        return Err(AppError::Unauthorized);
+        return Err(AppError::Unauthorized.into());
     }
     let verified_at: Option<chrono::DateTime<chrono::Utc>> = row.get("email_verified_at");
     if verified_at.is_none() {
-        return Err(AppError::BadRequest(
-            "verify your email before signing in".into(),
-        ));
+        return Err(AppError::BadRequest("verify your email before signing in".into()).into());
     }
 
     let user = User {
@@ -141,10 +143,10 @@ pub async fn login(
 pub async fn verify_email(
     State(state): State<AppState>,
     Json(body): Json<VerifyEmailRequest>,
-) -> AppResult<Json<AuthResponse>> {
+) -> ApiResult<Json<AuthResponse>> {
     let token = body.token.trim();
     if token.is_empty() {
-        return Err(AppError::BadRequest("verification token required".into()));
+        return Err(AppError::BadRequest("verification token required".into()).into());
     }
     let token_hash = hash_token(token);
     let row = sqlx::query(
@@ -182,12 +184,10 @@ pub async fn verify_email(
 pub async fn resend_verification(
     State(state): State<AppState>,
     Json(body): Json<ResendVerificationRequest>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     let email = body.email.trim().to_lowercase();
     let Some(client) = &state.email else {
-        return Err(AppError::BadRequest(
-            "email delivery is not configured".into(),
-        ));
+        return Err(AppError::BadRequest("email delivery is not configured".into()).into());
     };
 
     let row = sqlx::query("SELECT id, email, name, email_verified_at FROM users WHERE email = $1")
@@ -221,7 +221,7 @@ pub async fn resend_verification(
 }
 
 #[utoipa::path(get, path = "/api/auth/me", tag = "auth")]
-pub async fn current_user(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<User>> {
+pub async fn current_user(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<User>> {
     let u =
         sqlx::query_as::<_, User>("SELECT id, email, name, created_at FROM users WHERE id = $1")
             .bind(user.id)

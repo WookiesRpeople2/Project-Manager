@@ -5,7 +5,7 @@ use dashmap::DashMap;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{
+use common::{
     error::AppError,
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, secret_box::SecretBox,
@@ -41,7 +41,7 @@ pub struct AppState {
     pub integrations_secrets: Option<SecretBox>,
     pub oauth_states: Arc<DashMap<String, OAuthPending>>,
     pub store: ObjectStore,
-    pub events: crate::events::ProjectEvents,
+    pub events: common::events::ProjectEvents,
     pub tasks: Tasks,
     pub projects: Projects,
     pub features: Features,

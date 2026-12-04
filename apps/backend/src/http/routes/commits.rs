@@ -1,13 +1,16 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::routes::github_oauth::user_github_token,
     http::state::AppState,
     http::Json,
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
     models::{Commit, SyncCommitsResponse, TaskCommitCount},
     platform::{github, local_git},
     vocabulary::RepoKind,
@@ -23,7 +26,7 @@ pub async fn list_commits(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<Commit>>> {
+) -> ApiResult<Json<Vec<Commit>>> {
     require_member(&state, project_id, user.id).await?;
     let commits = sqlx::query_as::<_, Commit>(&format!(
         "{COMMIT_SELECT}
@@ -45,7 +48,7 @@ pub async fn list_task_commits(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Vec<Commit>>> {
+) -> ApiResult<Json<Vec<Commit>>> {
     require_member(&state, project_id, user.id).await?;
     let commits = sqlx::query_as::<_, Commit>(&format!(
         "{COMMIT_SELECT}
@@ -65,7 +68,7 @@ async fn upsert_and_auto_link(
     project_id: Uuid,
     repo_id: Uuid,
     commits: Vec<github::NormalizedCommit>,
-) -> AppResult<usize> {
+) -> ApiResult<usize> {
     let mut count = 0;
     for c in commits {
         let row = sqlx::query_as::<_, (Uuid,)>(
@@ -137,7 +140,7 @@ pub async fn sync_commits(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<SyncCommitsResponse>> {
+) -> ApiResult<Json<SyncCommitsResponse>> {
     require_member(&state, project_id, user.id).await?;
     let repos = sqlx::query_as::<_, RepoSyncRow>(
         "SELECT id, kind, github_repo, github_token, local_path
@@ -148,9 +151,9 @@ pub async fn sync_commits(
     .await?;
 
     if repos.is_empty() {
-        return Err(AppError::BadRequest(
-            "add at least one repository in project settings".into(),
-        ));
+        return Err(
+            AppError::BadRequest("add at least one repository in project settings".into()).into(),
+        );
     }
 
     let oauth_token = user_github_token(&state, user.id).await?;
@@ -194,7 +197,7 @@ pub async fn sync_commits(
         .broadcast(project_id, ProjectEvent::CommitsSynced { count: total });
 
     if total == 0 && !errors.is_empty() {
-        return Err(AppError::BadRequest(errors.join("; ")));
+        return Err(AppError::BadRequest(errors.join("; ")).into());
     }
 
     Ok(Json(SyncCommitsResponse {
@@ -212,7 +215,7 @@ pub async fn commit_counts(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<TaskCommitCount>>> {
+) -> ApiResult<Json<Vec<TaskCommitCount>>> {
     require_member(&state, project_id, user.id).await?;
     let rows = sqlx::query_as::<_, TaskCommitCount>(
         "SELECT t.id as task_id, COUNT(tc.commit_id) as count

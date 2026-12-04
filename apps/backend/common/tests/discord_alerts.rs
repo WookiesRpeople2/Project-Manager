@@ -7,11 +7,10 @@ use std::{
 };
 
 use chrono::NaiveDate;
-use project_manager::{
-    models::SprintEndingEvent,
+use common::{
+    models::{DiscordSprintReminder, DiscordStalledTask, SprintEndingEvent},
     services::notifications::discord::{
         dispatch_sprint_reminders, DiscordDelivery, DiscordNotificationRepository,
-        DiscordSprintReminder, DiscordStalledTask,
     },
     vocabulary::DiscordTargetKind,
 };

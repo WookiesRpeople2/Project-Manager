@@ -55,8 +55,8 @@ fn is_alert_channel(kind: i32) -> bool {
 }
 
 impl DiscordBot {
-    #[cfg(test)]
-    pub(crate) fn with_interactions_key(key: [u8; 32]) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_interactions_key(key: [u8; 32]) -> Self {
         Self {
             http: reqwest::Client::new(),
             token: "test".into(),

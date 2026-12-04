@@ -1,18 +1,22 @@
+use crate::http::forms::UploadMockupForm;
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    events::ProjectEvent,
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::{Form, Json},
-    models::{CreateIframeMockupRequest, OkResponse, TaskMockup, UploadMockupForm},
+};
+use common::{
+    error::AppError,
+    events::ProjectEvent,
+    models::{CreateIframeMockupRequest, OkResponse, TaskMockup},
     platform::files,
     vocabulary::MockupKind,
 };
 
-async fn ensure_task(state: &AppState, project_id: Uuid, task_id: Uuid) -> AppResult<()> {
+async fn ensure_task(state: &AppState, project_id: Uuid, task_id: Uuid) -> ApiResult<()> {
     let found: Option<(Uuid,)> =
         sqlx::query_as("SELECT id FROM tasks WHERE id = $1 AND project_id = $2")
             .bind(task_id)
@@ -20,7 +24,7 @@ async fn ensure_task(state: &AppState, project_id: Uuid, task_id: Uuid) -> AppRe
             .fetch_optional(&state.db)
             .await?;
     if found.is_none() {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     Ok(())
 }
@@ -34,7 +38,7 @@ pub async fn list_mockups(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Vec<TaskMockup>>> {
+) -> ApiResult<Json<Vec<TaskMockup>>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     let items = sqlx::query_as::<_, TaskMockup>(
@@ -57,11 +61,11 @@ pub async fn create_iframe_mockup(
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateIframeMockupRequest>,
-) -> AppResult<Json<TaskMockup>> {
+) -> ApiResult<Json<TaskMockup>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     if body.url.trim().is_empty() {
-        return Err(AppError::BadRequest("url required".into()));
+        return Err(AppError::BadRequest("url required".into()).into());
     }
     let title = body
         .title
@@ -98,7 +102,7 @@ pub async fn upload_mockup(
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<UploadMockupForm>,
-) -> AppResult<Json<TaskMockup>> {
+) -> ApiResult<Json<TaskMockup>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
 
@@ -109,10 +113,10 @@ pub async fn upload_mockup(
         .file_name
         .unwrap_or_else(|| "upload.bin".into());
     let data = form.file.contents;
-    let kind = match form.kind {
+    let kind = match form.kind.map(|kind| kind.0) {
         None => MockupKind::File,
         Some(MockupKind::Iframe) => {
-            return Err(AppError::BadRequest("an upload cannot be an iframe".into()))
+            return Err(AppError::BadRequest("an upload cannot be an iframe".into()).into())
         }
         Some(kind) => kind,
     };
@@ -154,7 +158,7 @@ pub async fn delete_mockup(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, task_id, mockup_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     let res = sqlx::query("DELETE FROM task_mockups WHERE id = $1 AND task_id = $2")
@@ -163,7 +167,7 @@ pub async fn delete_mockup(
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(AppError::NotFound.into());
     }
     state.events.broadcast(
         project_id,

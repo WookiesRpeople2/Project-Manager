@@ -1,4 +1,4 @@
-mod common;
+mod support;
 
 use axum::{
     body::{to_bytes, Body},
@@ -15,17 +15,17 @@ enum Token {
 }
 
 async fn mcp(token: Option<Token>, body: Value) -> (StatusCode, Value) {
-    let oauth = common::oauth();
+    let oauth = support::oauth();
     let token = match token {
-        Some(Token::OAuth) => Some(common::access_token(&oauth, Uuid::nil()).await),
-        Some(Token::Login) => Some(auth::create_token(Uuid::nil(), common::JWT_SECRET).unwrap()),
+        Some(Token::OAuth) => Some(support::access_token(&oauth, Uuid::nil()).await),
+        Some(Token::Login) => Some(auth::create_token(Uuid::nil(), support::JWT_SECRET).unwrap()),
         None => None,
     };
     let mut request = Request::post("/api/mcp").header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
-    let response = app::router(common::offline_state(oauth))
+    let response = app::router(support::offline_state(oauth))
         .oneshot(request.body(Body::from(body.to_string())).unwrap())
         .await
         .unwrap();

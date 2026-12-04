@@ -1,4 +1,5 @@
-#![allow(dead_code)]
+//! In-memory fakes and OAuth flow helpers for tests, in this crate and in the
+//! entry-point crate (through the `testing` feature).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -6,32 +7,19 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use project_manager::{
-    error::AppResult,
-    http::repositories::alert_settings::PgAlertSettingsRepository,
-    http::state::AppState,
-    models::ConnectedApp,
-    platform::files::ObjectStore,
-    services::{
-        notifications::settings::AlertSettings,
-        oauth::{
-            repository::{
-                AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
-            },
-            OAuth,
-        },
-    },
-};
-use project_manager::{
-    repositories::{
-        features::FeatureRepository, projects::ProjectRepository, sprints::SprintRepository,
-    },
-    services::{features::Features, projects::Projects, sprints::Sprints},
-};
 use uuid::Uuid;
 
+use crate::{
+    error::AppResult,
+    models::ConnectedApp,
+    platform::files::ObjectStore,
+    repositories::oauth::{
+        AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
+    },
+    services::oauth::OAuth,
+};
+
 pub const ORIGIN: &str = "https://pm.example.com";
-pub const JWT_SECRET: &str = "test";
 
 #[derive(Default)]
 struct Tables {
@@ -272,40 +260,6 @@ pub fn oauth() -> OAuth {
     OAuth::new(MemoryOAuthRepository::default(), ORIGIN)
 }
 
-pub fn offline_state(oauth: OAuth) -> AppState {
-    let s3 = aws_sdk_s3::Config::builder()
-        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-        .region(aws_sdk_s3::config::Region::new("test"))
-        .build();
-    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
-    AppState {
-        tasks: project_manager::services::tasks::Tasks::new(
-            project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
-            Default::default(),
-        ),
-        events: Default::default(),
-        projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
-        features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
-        sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
-        alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
-        oauth,
-        db,
-        jwt_secret: JWT_SECRET.into(),
-        frontend_origin: ORIGIN.into(),
-        github_client_id: None,
-        github_client_secret: None,
-        github_callback_url: String::new(),
-        github_token: None,
-        email: None,
-        discord: None,
-        discord_client_secret: None,
-        discord_callback_url: String::new(),
-        integrations_secrets: None,
-        oauth_states: Arc::default(),
-        store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
-    }
-}
-
 pub const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 pub const VERIFIER: &str = "dBjftJeZ4CVP-mJ92K9pPC6OoiZ7c1XQfyXqrd8IuWa";
 
@@ -324,8 +278,8 @@ pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
 pub async fn connect(
     oauth: &OAuth,
     user: uuid::Uuid,
-) -> (String, project_manager::services::oauth::TokenResponse) {
-    use project_manager::{
+) -> (String, crate::services::oauth::TokenResponse) {
+    use crate::{
         models::OAuthAuthorizationRequest,
         services::oauth::{ClientRegistration, TokenRequest},
     };
@@ -364,4 +318,13 @@ pub async fn connect(
         .await
         .unwrap();
     (client.client_id, tokens)
+}
+
+/// An object store client that is never reached: for tests of routes that do not touch files.
+pub fn offline_store() -> ObjectStore {
+    let s3 = aws_sdk_s3::Config::builder()
+        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
+        .region(aws_sdk_s3::config::Region::new("test"))
+        .build();
+    ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into())
 }
