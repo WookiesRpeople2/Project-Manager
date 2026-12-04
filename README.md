@@ -45,6 +45,8 @@ Run from the root for everything, or with `--filter @project-manager/backend|fro
 | `pnpm openapi`                 | Regenerate the contract and the frontend types   |
 | `pnpm add crate:<name>`        | Add a crate, from `apps/backend`                 |
 
+`pnpm install` installs a `pre-push` hook that runs `pnpm check`. The push stops when format, lint, types, or tests fail. `git push --no-verify` skips the hook. Deleting a remote branch does not run the check.
+
 ## API contract
 
 The backend’s [OpenAPI contract](apps/backend/openapi.json) describes the HTTP API
