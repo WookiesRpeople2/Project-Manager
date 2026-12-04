@@ -36,7 +36,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:19-alpine
+          image: postgres:16-alpine
           ports:
             - name: postgres
               containerPort: 5432
