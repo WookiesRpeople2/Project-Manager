@@ -451,7 +451,9 @@ impl OAuth {
     }
 
     /// A refresh token that was already rotated away means it leaked or a client misbehaved,
-    /// so the grant it belonged to is revoked (OAuth 2.1 §4.3.1).
+    /// so the grant it belonged to is revoked (OAuth 2.1 §4.3.1). This includes a concurrent
+    /// refresh that lost the race; the client then has to authorize again. Only the token one
+    /// rotation back is remembered, so older tokens are simply rejected.
     async fn reject_replayed_refresh(&self, presented_hash: &str) -> OAuthError {
         match self
             .repository

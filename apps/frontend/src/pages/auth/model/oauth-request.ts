@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const optionalText = z.string().optional().catch(undefined)
+import { optionalText } from './redirect'
 
 export const oauthRequestSchema = z.object({
   response_type: optionalText,

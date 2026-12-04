@@ -252,6 +252,7 @@ async fn token_errors_use_the_oauth_error_format() {
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.body["error"], "invalid_client");
     assert!(reply.body["error_description"].is_string());
+    assert!(!reply.headers.contains_key(header::WWW_AUTHENTICATE));
 
     use base64::{engine::general_purpose::STANDARD, Engine};
     let basic = send(

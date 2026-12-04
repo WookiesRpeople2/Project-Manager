@@ -1,7 +1,9 @@
 import { z } from 'zod'
 
+export const optionalText = z.string().optional().catch(undefined)
+
 export const redirectSearchSchema = z.object({
-  redirect: z.string().optional().catch(undefined),
+  redirect: optionalText,
 })
 
 export const safeRedirect = (target: string | undefined): string =>
