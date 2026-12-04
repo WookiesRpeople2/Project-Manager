@@ -19,7 +19,7 @@ pub(super) async fn execute(
         .map_err(|_| AppError::BadRequest("Choose a project from the suggestions.".into()))?;
     tasks.check_member(user_id, project_id).await?;
 
-    let (verb, task) = match command.name.as_str() {
+    match command.name.as_str() {
         "create" => {
             let sprint_id: Uuid = tasks.active_sprint(project_id).await?.ok_or_else(|| {
                 AppError::BadRequest("Start a sprint on the project board first.".into())
@@ -33,7 +33,8 @@ pub(super) async fn execute(
                 assignee_id: None,
                 sprint_id: Some(sprint_id),
             };
-            ("Created", tasks.create(user_id, project_id, body).await?)
+            let task = tasks.create(user_id, project_id, body).await?;
+            Ok(format!("Created task #{}.", task.task_number))
         }
         "edit" => {
             let title = command
@@ -57,24 +58,19 @@ pub(super) async fn execute(
                 assignee_id: None,
                 sprint_id: None,
             };
-            (
-                "Updated",
-                tasks.update(user_id, project_id, task_id, body).await?,
-            )
+            let task = tasks.update(user_id, project_id, task_id, body).await?;
+            Ok(format!("Updated task #{}.", task.task_number))
         }
         "move" => {
             let task_id = task_id(tasks, project_id, command).await?;
             let column_id = column_id(tasks, project_id, command.required_text("column")?).await?;
-            (
-                "Moved",
-                tasks
-                    .move_to_column(user_id, project_id, task_id, column_id, None)
-                    .await?,
-            )
+            let task = tasks
+                .move_to_column(user_id, project_id, task_id, column_id, None)
+                .await?;
+            Ok(format!("Moved task #{}.", task.task_number))
         }
-        _ => return Err(AppError::BadRequest("Unknown task command.".into())),
-    };
-    Ok(format!("{verb} task #{}.", task.task_number))
+        _ => Err(AppError::BadRequest("Unknown task command.".into())),
+    }
 }
 
 async fn task_id(tasks: &Tasks, project_id: Uuid, command: &Subcommand) -> AppResult<Uuid> {
