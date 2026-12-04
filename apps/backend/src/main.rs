@@ -5,20 +5,26 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
+    app,
     discord::{self, repositories::notifications::PgDiscordNotificationRepository, DiscordChannel},
-    http::{
-        repositories::{alert_settings::PgAlertSettingsRepository, oauth::PgOAuthRepository},
-        router,
-        state::AppState,
-    },
+    events::ProjectEvents,
+    http::{repositories::alert_settings::PgAlertSettingsRepository, state::AppState},
+    oauth::repositories::oauth::PgOAuthRepository,
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    repositories::notifications::PgNotificationRepository,
+    repositories::{
+        features::FeatureRepository, notifications::PgNotificationRepository,
+        projects::ProjectRepository, sprints::SprintRepository, tasks::PgTaskRepository,
+    },
     services::{
+        features::Features,
         notifications::{email::EmailChannel, settings::AlertSettings, worker},
         oauth::OAuth,
+        projects::Projects,
+        sprints::Sprints,
+        tasks::Tasks,
     },
 };
 
@@ -100,20 +106,22 @@ async fn main() -> anyhow::Result<()> {
         origin.clone(),
     );
 
-    let events = project_manager::events::ProjectEvents::default();
-    let tasks = project_manager::services::tasks::Tasks::new(
-        project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
-        events.clone(),
-    );
+    let events = ProjectEvents::default();
+    let tasks = Tasks::new(PgTaskRepository::new(db.clone()), events.clone());
+    let projects = Projects::new(ProjectRepository::new(db.clone()), events.clone());
+    let features = Features::new(FeatureRepository::new(db.clone()), events.clone());
+    let sprints = Sprints::new(SprintRepository::new(db.clone()), events.clone());
     let oauth = OAuth::new(PgOAuthRepository::new(db.clone()), &origin);
     oauth.clone().spawn_cleanup();
-    let discord_routes = discord::router(tasks.clone(), discord.clone());
     discord::register_commands(discord.as_ref());
     let alert_settings = AlertSettings::new(PgAlertSettingsRepository::new(db.clone()));
     let state = AppState {
         events,
         tasks,
-        oauth: oauth.clone(),
+        projects,
+        features,
+        sprints,
+        oauth,
         db,
         alert_settings,
         jwt_secret,
@@ -131,12 +139,7 @@ async fn main() -> anyhow::Result<()> {
         store,
     };
 
-    let cors = router::cors(origin.parse()?);
-
-    let app = router::app()
-        .with_state(state)
-        .merge(discord_routes)
-        .layer(cors);
+    let app = app::router(state).layer(app::cors(origin.parse()?));
 
     let addr: SocketAddr = bind.parse()?;
     tracing::info!("listening on {addr}");

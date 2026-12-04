@@ -4,7 +4,7 @@ use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use project_manager::http::{auth, router};
+use project_manager::{app, http::auth};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -25,8 +25,7 @@ async fn mcp(token: Option<Token>, body: Value) -> (StatusCode, Value) {
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
-    let response = router::app()
-        .with_state(common::offline_state(oauth))
+    let response = app::router(common::offline_state(oauth))
         .oneshot(request.body(Body::from(body.to_string())).unwrap())
         .await
         .unwrap();

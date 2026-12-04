@@ -1,14 +1,18 @@
 //! Model Context Protocol endpoint (Streamable HTTP, JSON responses only).
 //!
 //! MCP clients authenticate with an OAuth access token issued for this endpoint
-//! (see `http::oauth`) and get the same project-membership checks as the REST API,
-//! because every tool calls the functions the REST handlers use.
+//! (see `crate::oauth`) and get the same project-membership checks as the REST API,
+//! because every tool calls the services the REST handlers use.
+
+mod auth;
 
 use axum::{
     body::Bytes,
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
+    routing::post,
+    Router,
 };
 use chrono::NaiveDate;
 use serde::{de::DeserializeOwned, Deserialize};
@@ -17,20 +21,37 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    http::auth::AuthUser,
-    http::oauth::McpUser,
-    http::routes::{
-        features::{insert_feature, project_features, CreateFeatureRequest},
-        projects::{insert_column, insert_project, member_projects, project_columns},
-        sprints::{insert_objective, insert_sprint, project_sprints},
-    },
-    http::state::AppState,
     models::{
-        CreateColumnRequest, CreateObjectiveRequest, CreateProjectRequest, CreateSprintRequest,
-        CreateTaskRequest,
+        CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest, CreateProjectRequest,
+        CreateSprintRequest, CreateTaskRequest,
+    },
+    services::{
+        features::Features,
+        oauth::{OAuth, MCP_PATH},
+        projects::Projects,
+        sprints::Sprints,
+        tasks::Tasks,
     },
     vocabulary::TaskPriority,
 };
+
+use self::auth::McpUser;
+
+/// The services MCP tools call; the same ones the REST API uses.
+#[derive(Clone)]
+pub struct McpState {
+    pub oauth: OAuth,
+    pub projects: Projects,
+    pub features: Features,
+    pub sprints: Sprints,
+    pub tasks: Tasks,
+}
+
+pub fn router(state: McpState) -> Router {
+    Router::new()
+        .route(MCP_PATH, post(handle))
+        .with_state(state)
+}
 
 /// Newest first; the first entry is offered when the client asks for an unknown version.
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -44,11 +65,7 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-pub async fn handle(
-    State(state): State<AppState>,
-    McpUser(user): McpUser,
-    body: Bytes,
-) -> Response {
+async fn handle(State(state): State<McpState>, McpUser(user): McpUser, body: Bytes) -> Response {
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
         Err(error) => return rpc_error(Value::Null, PARSE_ERROR, error.to_string()),
@@ -67,7 +84,7 @@ pub async fn handle(
         return StatusCode::ACCEPTED.into_response();
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    match dispatch(&state, &user, method, params).await {
+    match dispatch(&state, user, method, params).await {
         Ok(result) => {
             axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
         }
@@ -87,7 +104,7 @@ fn rpc_error(id: Value, code: i64, message: String) -> Response {
 
 type RpcResult = Result<Value, (i64, String)>;
 
-async fn dispatch(state: &AppState, user: &AuthUser, method: &str, params: Value) -> RpcResult {
+async fn dispatch(state: &McpState, user: Uuid, method: &str, params: Value) -> RpcResult {
     match method {
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
@@ -334,7 +351,7 @@ struct CreateTaskArgs {
     feature_ids: Option<Vec<Uuid>>,
 }
 
-async fn call_tool(state: &AppState, user: &AuthUser, params: Value) -> RpcResult {
+async fn call_tool(state: &McpState, user: Uuid, params: Value) -> RpcResult {
     let call: ToolCall =
         serde_json::from_value(params).map_err(|e| (INVALID_PARAMS, e.to_string()))?;
     let outcome = match call.name.as_str() {
@@ -385,57 +402,64 @@ fn arguments<T: DeserializeOwned>(arguments: Value) -> Result<T, AppError> {
     serde_json::from_value(arguments).map_err(|e| AppError::BadRequest(e.to_string()))
 }
 
-async fn list_projects(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn list_projects(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let NoArgs {} = arguments(args)?;
-    let projects = member_projects(state, user).await?;
+    let projects = state.projects.list(user).await?;
     Ok(json!({ "projects": projects }))
 }
 
-async fn create_project(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn create_project(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let CreateProjectArgs { name } = arguments(args)?;
-    let project = insert_project(state, user, CreateProjectRequest { name }).await?;
+    let project = state
+        .projects
+        .create(user, CreateProjectRequest { name })
+        .await?;
     Ok(json!({ "project": project }))
 }
 
-async fn list_columns(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn list_columns(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let ProjectArgs { project_id } = arguments(args)?;
-    let columns = project_columns(state, user, project_id).await?;
+    let columns = state.projects.columns(user, project_id).await?;
     Ok(json!({ "columns": columns }))
 }
 
-async fn create_column(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn create_column(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let CreateColumnArgs { project_id, name } = arguments(args)?;
-    let column = insert_column(state, user, project_id, CreateColumnRequest { name }).await?;
+    let column = state
+        .projects
+        .create_column(user, project_id, CreateColumnRequest { name })
+        .await?;
     Ok(json!({ "column": column }))
 }
 
-async fn list_sprints(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn list_sprints(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let ProjectArgs { project_id } = arguments(args)?;
-    let sprints = project_sprints(state, user, project_id).await?;
+    let sprints = state.sprints.list(user, project_id).await?;
     Ok(json!({ "sprints": sprints }))
 }
 
-async fn create_sprint(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn create_sprint(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let args: CreateSprintArgs = arguments(args)?;
-    let sprint = insert_sprint(
-        state,
-        user,
-        args.project_id,
-        CreateSprintRequest {
-            name: args.name,
-            goal: args.goal,
-            starts_on: args.starts_on,
-            ends_on: args.ends_on,
-            objectives: args.objectives,
-        },
-    )
-    .await?;
+    let sprint = state
+        .sprints
+        .create(
+            user,
+            args.project_id,
+            CreateSprintRequest {
+                name: args.name,
+                goal: args.goal,
+                starts_on: args.starts_on,
+                ends_on: args.ends_on,
+                objectives: args.objectives,
+            },
+        )
+        .await?;
     Ok(json!({ "sprint": sprint }))
 }
 
 async fn create_sprint_objective(
-    state: &AppState,
-    user: &AuthUser,
+    state: &McpState,
+    user: Uuid,
     args: Value,
 ) -> Result<Value, AppError> {
     let CreateObjectiveArgs {
@@ -443,44 +467,48 @@ async fn create_sprint_objective(
         sprint_id,
         title,
     } = arguments(args)?;
-    let objective = insert_objective(
-        state,
-        user,
-        project_id,
-        sprint_id,
-        CreateObjectiveRequest { title },
-    )
-    .await?;
+    let objective = state
+        .sprints
+        .create_objective(
+            user,
+            project_id,
+            sprint_id,
+            CreateObjectiveRequest { title },
+        )
+        .await?;
     Ok(json!({ "objective": objective }))
 }
 
-async fn list_features(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn list_features(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let ProjectArgs { project_id } = arguments(args)?;
-    let features = project_features(state, user, project_id).await?;
+    let features = state.features.list(user, project_id).await?;
     Ok(json!({ "features": features }))
 }
 
-async fn create_feature(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn create_feature(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let args: CreateFeatureArgs = arguments(args)?;
-    let feature = insert_feature(
-        state,
-        user,
-        args.project_id,
-        CreateFeatureRequest {
-            name: args.name,
-            description: args.description,
-            color: args.color,
-        },
-    )
-    .await?;
+    let feature = state
+        .features
+        .create(
+            user,
+            args.project_id,
+            CreateFeatureRequest {
+                name: args.name,
+                description: args.description,
+                color: args.color,
+            },
+        )
+        .await?;
     Ok(json!({ "feature": feature }))
 }
 
-async fn create_task(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+async fn create_task(state: &McpState, user: Uuid, args: Value) -> Result<Value, AppError> {
     let args: CreateTaskArgs = arguments(args)?;
     let column_id = match args.column_id {
         Some(column_id) => column_id,
-        None => project_columns(state, user, args.project_id)
+        None => state
+            .projects
+            .columns(user, args.project_id)
             .await?
             .first()
             .map(|column| column.id)
@@ -495,9 +523,6 @@ async fn create_task(state: &AppState, user: &AuthUser, args: Value) -> Result<V
         assignee_id: None,
         sprint_id: args.sprint_id,
     };
-    let task = state
-        .tasks
-        .create(user.id, args.project_id, request)
-        .await?;
+    let task = state.tasks.create(user, args.project_id, request).await?;
     Ok(json!({ "task": task }))
 }

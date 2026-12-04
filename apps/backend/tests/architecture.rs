@@ -13,20 +13,40 @@ const RULES: &[(&str, &[&str])] = &[
             "services",
             "http",
             "discord",
+            "mcp",
+            "oauth",
             "axum",
             "tower_http",
         ],
     ),
     (
         "repositories",
-        &["services", "http", "discord", "axum", "tower_http"],
+        &[
+            "services",
+            "http",
+            "discord",
+            "mcp",
+            "oauth",
+            "axum",
+            "tower_http",
+        ],
     ),
     (
         "services",
-        &["http", "discord", "axum", "tower_http", "sqlx"],
+        &[
+            "http",
+            "discord",
+            "mcp",
+            "oauth",
+            "axum",
+            "tower_http",
+            "sqlx",
+        ],
     ),
-    ("discord", &["http", "repositories"]),
-    ("http", &["discord"]),
+    ("discord", &["http", "mcp", "oauth", "repositories"]),
+    ("http", &["discord", "mcp", "oauth"]),
+    ("mcp", &["http", "discord", "oauth", "repositories", "sqlx"]),
+    ("oauth", &["http", "discord", "mcp", "repositories"]),
 ];
 
 struct Dependencies {
@@ -277,5 +297,32 @@ fn discord_repositories_query_the_database_but_not_shared_repositories() {
             discord
         ),
         ["repositories"]
+    );
+}
+
+#[test]
+fn mcp_and_oauth_only_share_code_through_services() {
+    let rule = |layer| RULES.iter().find(|rule| rule.0 == layer).unwrap().1;
+    assert_eq!(
+        violations(
+            "use crate::{http::routes::projects, oauth::router, services::projects::Projects};",
+            1,
+            rule("mcp")
+        ),
+        ["http", "oauth"]
+    );
+    assert_eq!(violations("use sqlx::PgPool;", 1, rule("mcp")), ["sqlx"]);
+    assert_eq!(
+        violations(
+            "use crate::{mcp::McpState, http::auth::AuthUser, services::oauth::OAuth};",
+            1,
+            rule("oauth")
+        ),
+        ["http", "mcp"]
+    );
+    assert!(violations("use sqlx::PgPool;", 2, rule("oauth")).is_empty());
+    assert_eq!(
+        violations("use crate::{mcp, oauth};", 1, rule("services")),
+        ["mcp", "oauth"]
     );
 }

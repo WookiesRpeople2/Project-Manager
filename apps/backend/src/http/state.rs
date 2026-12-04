@@ -10,7 +10,10 @@ use crate::{
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, secret_box::SecretBox,
     },
-    services::{notifications::settings::AlertSettings, oauth::OAuth},
+    services::{
+        features::Features, notifications::settings::AlertSettings, oauth::OAuth,
+        projects::Projects, sprints::Sprints, tasks::Tasks,
+    },
 };
 
 #[derive(Clone)]
@@ -39,7 +42,10 @@ pub struct AppState {
     pub oauth_states: Arc<DashMap<String, OAuthPending>>,
     pub store: ObjectStore,
     pub events: crate::events::ProjectEvents,
-    pub tasks: crate::services::tasks::Tasks,
+    pub tasks: Tasks,
+    pub projects: Projects,
+    pub features: Features,
+    pub sprints: Sprints,
     pub oauth: OAuth,
 }
 

@@ -3,12 +3,13 @@
 //! OAuth wire formats rather than the app's JSON API, so they stay out of OpenAPI.
 //! The authorization endpoint itself is the SPA consent page at `/oauth/authorize`.
 
+pub mod repositories;
+
 use axum::{
     body::Bytes,
-    extract::{rejection::FormRejection, FromRequestParts, State},
+    extract::{rejection::FormRejection, State},
     http::{
         header::{AUTHORIZATION, CACHE_CONTROL, PRAGMA, WWW_AUTHENTICATE},
-        request::Parts,
         HeaderMap, HeaderValue, StatusCode,
     },
     response::{IntoResponse, Response},
@@ -18,12 +19,9 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
 
-use crate::{
-    http::{auth::AuthUser, state::AppState},
-    services::oauth::{
-        ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
-        AUTH_METHODS, GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
-    },
+use crate::services::oauth::{
+    ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
+    AUTH_METHODS, GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
 };
 
 pub const AUTHORIZE_PAGE: &str = "/oauth/authorize";
@@ -32,7 +30,7 @@ const REGISTER: &str = "/api/oauth/register";
 const TOKEN: &str = "/api/oauth/token";
 const REVOKE: &str = "/api/oauth/revoke";
 
-pub fn routes() -> Router<AppState> {
+pub fn router(oauth: OAuth) -> Router {
     Router::new()
         .route(PROTECTED_RESOURCE_PATH, get(protected_resource))
         .route(
@@ -43,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route(REGISTER, post(register))
         .route(TOKEN, post(token))
         .route(REVOKE, post(revoke))
+        .with_state(oauth)
 }
 
 /// Paths MCP clients call from arbitrary origins (browser-based clients such as the
@@ -51,8 +50,7 @@ pub fn is_agent_path(path: &str) -> bool {
     path.starts_with("/.well-known/oauth-") || [REGISTER, TOKEN, REVOKE, MCP_PATH].contains(&path)
 }
 
-async fn protected_resource(State(state): State<AppState>) -> Response {
-    let oauth = &state.oauth;
+async fn protected_resource(State(oauth): State<OAuth>) -> Response {
     axum::Json(json!({
         "resource": oauth.resource(),
         "authorization_servers": [oauth.issuer()],
@@ -63,8 +61,8 @@ async fn protected_resource(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-async fn authorization_server(State(state): State<AppState>) -> Response {
-    let issuer = state.oauth.issuer();
+async fn authorization_server(State(oauth): State<OAuth>) -> Response {
+    let issuer = oauth.issuer();
     axum::Json(json!({
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}{AUTHORIZE_PAGE}"),
@@ -104,7 +102,7 @@ fn oauth_error(error: OAuthError) -> Response {
     )
 }
 
-async fn register(State(state): State<AppState>, body: Bytes) -> Response {
+async fn register(State(oauth): State<OAuth>, body: Bytes) -> Response {
     let registration: ClientRegistration = match serde_json::from_slice(&body) {
         Ok(registration) => registration,
         Err(error) => {
@@ -114,14 +112,14 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
             ))
         }
     };
-    match state.oauth.register(registration).await {
+    match oauth.register(registration).await {
         Ok(client) => no_store(StatusCode::CREATED, json!(client)),
         Err(error) => oauth_error(error),
     }
 }
 
 async fn token(
-    State(state): State<AppState>,
+    State(oauth): State<OAuth>,
     headers: HeaderMap,
     form: Result<Form<TokenRequest>, FormRejection>,
 ) -> Response {
@@ -131,14 +129,14 @@ async fn token(
     };
     let used_basic =
         apply_basic_credentials(&headers, &mut request.client_id, &mut request.client_secret);
-    match state.oauth.exchange(request).await {
+    match oauth.exchange(request).await {
         Ok(tokens) => no_store(StatusCode::OK, json!(tokens)),
         Err(error) => client_error(error, used_basic),
     }
 }
 
 async fn revoke(
-    State(state): State<AppState>,
+    State(oauth): State<OAuth>,
     headers: HeaderMap,
     form: Result<Form<RevocationRequest>, FormRejection>,
 ) -> Response {
@@ -148,7 +146,7 @@ async fn revoke(
     };
     let used_basic =
         apply_basic_credentials(&headers, &mut request.client_id, &mut request.client_secret);
-    match state.oauth.revoke(request).await {
+    match oauth.revoke(request).await {
         Ok(()) => no_store(StatusCode::OK, json!({})),
         Err(error) => client_error(error, used_basic),
     }
@@ -203,58 +201,4 @@ fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
             .map(|(_, value)| value.into_owned())
     };
     Some((unescape(id)?, unescape(secret)?))
-}
-
-/// A user authenticated by an OAuth access token issued for the MCP endpoint.
-/// Login tokens are not accepted: MCP servers must only accept tokens issued for them.
-pub struct McpUser(pub AuthUser);
-
-impl FromRequestParts<AppState> for McpUser {
-    type Rejection = Response;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        let token = parts
-            .headers
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .map(str::trim);
-        let Some(token) = token else {
-            return Err(challenge(&state.oauth, None));
-        };
-        match state.oauth.authenticate(token).await {
-            Ok(Some(id)) => Ok(Self(AuthUser { id })),
-            Ok(None) => Err(challenge(
-                &state.oauth,
-                Some("the access token is invalid or expired"),
-            )),
-            Err(error) => Err(error.into_response()),
-        }
-    }
-}
-
-/// 401 with the RFC 9728 `WWW-Authenticate` challenge MCP clients use to find the
-/// authorization server.
-fn challenge(oauth: &OAuth, invalid_token: Option<&str>) -> Response {
-    let mut value = format!(
-        "Bearer resource_metadata=\"{}\", scope=\"{MCP_SCOPE}\"",
-        oauth.resource_metadata_url()
-    );
-    if let Some(description) = invalid_token {
-        value.push_str(&format!(
-            ", error=\"invalid_token\", error_description=\"{description}\""
-        ));
-    }
-    let mut response = (
-        StatusCode::UNAUTHORIZED,
-        axum::Json(json!({ "error": "unauthorized" })),
-    )
-        .into_response();
-    if let Ok(value) = HeaderValue::from_str(&value) {
-        response.headers_mut().insert(WWW_AUTHENTICATE, value);
-    }
-    response
 }

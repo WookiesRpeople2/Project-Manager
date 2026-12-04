@@ -12,23 +12,9 @@ use crate::{
         CreateObjectiveRequest, CreateSprintRequest, OkResponse, Sprint, SprintAutomation,
         SprintDetail, SprintObjective, UpdateObjectiveRequest, UpdateSprintRequest,
     },
+    repositories::sprints::{load_detail, load_objectives, lock_sprint_schedule, SPRINT_COLS},
     vocabulary::{MemberRole, SprintStatus},
 };
-
-const SPRINT_COLS: &str = "id, project_id, name, goal, status, starts_on, ends_on,
-                started_at, ended_at, created_at";
-
-async fn lock_sprint_schedule(
-    tx: &mut Transaction<'_, Postgres>,
-    project_id: Uuid,
-) -> AppResult<i32> {
-    Ok(sqlx::query_scalar(
-        "SELECT sprint_duration_days FROM projects WHERE id = $1 FOR NO KEY UPDATE",
-    )
-    .bind(project_id)
-    .fetch_one(&mut **tx)
-    .await?)
-}
 
 async fn lock_sprint_status(
     tx: &mut Transaction<'_, Postgres>,
@@ -134,68 +120,13 @@ pub async fn save_sprint_automation(
     Ok(Json(settings))
 }
 
-async fn load_objectives(state: &AppState, sprint_id: Uuid) -> AppResult<Vec<SprintObjective>> {
-    Ok(sqlx::query_as::<_, SprintObjective>(
-        "SELECT id, sprint_id, title, done, position, created_at
-         FROM sprint_objectives
-         WHERE sprint_id = $1
-         ORDER BY position, created_at",
-    )
-    .bind(sprint_id)
-    .fetch_all(&state.db)
-    .await?)
-}
-
-async fn load_detail(
-    state: &AppState,
-    project_id: Uuid,
-    sprint_id: Uuid,
-) -> AppResult<SprintDetail> {
-    let sprint = sqlx::query_as::<_, Sprint>(&format!(
-        "SELECT {SPRINT_COLS} FROM sprints WHERE id = $1 AND project_id = $2"
-    ))
-    .bind(sprint_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let objectives = load_objectives(state, sprint_id).await?;
-    Ok(SprintDetail { sprint, objectives })
-}
-
 #[utoipa::path(get, path = "/api/projects/{project_id}/sprints", tag = "sprints")]
 pub async fn list_sprints(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
 ) -> AppResult<Json<Vec<SprintDetail>>> {
-    Ok(Json(project_sprints(&state, &user, project_id).await?))
-}
-
-/// Sprints of a project the user is a member of, active first.
-pub async fn project_sprints(
-    state: &AppState,
-    user: &AuthUser,
-    project_id: Uuid,
-) -> AppResult<Vec<SprintDetail>> {
-    require_member(state, project_id, user.id).await?;
-    let sprints = sqlx::query_as::<_, Sprint>(&format!(
-        "SELECT {SPRINT_COLS} FROM sprints
-         WHERE project_id = $1
-         ORDER BY
-           CASE status WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,
-           created_at DESC"
-    ))
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
-
-    let mut out = Vec::with_capacity(sprints.len());
-    for sprint in sprints {
-        let objectives = load_objectives(state, sprint.id).await?;
-        out.push(SprintDetail { sprint, objectives });
-    }
-    Ok(out)
+    Ok(Json(state.sprints.list(user.id, project_id).await?))
 }
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/sprints", tag = "sprints")]
@@ -205,70 +136,7 @@ pub async fn create_sprint(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateSprintRequest>,
 ) -> AppResult<Json<SprintDetail>> {
-    Ok(Json(insert_sprint(&state, &user, project_id, body).await?))
-}
-
-/// Creates a sprint for a project member and broadcasts it.
-pub async fn insert_sprint(
-    state: &AppState,
-    user: &AuthUser,
-    project_id: Uuid,
-    body: CreateSprintRequest,
-) -> AppResult<SprintDetail> {
-    require_member(state, project_id, user.id).await?;
-    let name = body.name.trim();
-    if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
-    }
-    if let (Some(start), Some(end)) = (body.starts_on, body.ends_on) {
-        if end < start {
-            return Err(AppError::BadRequest(
-                "ends_on must be on or after starts_on".into(),
-            ));
-        }
-    }
-
-    let mut tx = state.db.begin().await?;
-    lock_sprint_schedule(&mut tx, project_id).await?;
-    let sprint = sqlx::query_as::<_, Sprint>(&format!(
-        "INSERT INTO sprints (project_id, name, goal, starts_on, ends_on)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING {SPRINT_COLS}"
-    ))
-    .bind(project_id)
-    .bind(name)
-    .bind(body.goal.unwrap_or_default())
-    .bind(body.starts_on)
-    .bind(body.ends_on)
-    .fetch_one(&mut *tx)
-    .await?;
-
-    if let Some(titles) = body.objectives {
-        for (i, title) in titles.into_iter().enumerate() {
-            let title = title.trim();
-            if title.is_empty() {
-                continue;
-            }
-            sqlx::query(
-                "INSERT INTO sprint_objectives (sprint_id, title, position) VALUES ($1, $2, $3)",
-            )
-            .bind(sprint.id)
-            .bind(title)
-            .bind(i as f64)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-
-    tx.commit().await?;
-    let detail = load_detail(state, project_id, sprint.id).await?;
-    state.events.broadcast(
-        project_id,
-        ProjectEvent::SprintCreated {
-            sprint: detail.clone(),
-        },
-    );
-    Ok(detail)
+    Ok(Json(state.sprints.create(user.id, project_id, body).await?))
 }
 
 #[utoipa::path(
@@ -282,7 +150,7 @@ pub async fn get_sprint(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
-    Ok(Json(load_detail(&state, project_id, sprint_id).await?))
+    Ok(Json(load_detail(&state.db, project_id, sprint_id).await?))
 }
 
 #[utoipa::path(
@@ -297,7 +165,7 @@ pub async fn update_sprint(
     Json(body): Json<UpdateSprintRequest>,
 ) -> AppResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
-    let existing = load_detail(&state, project_id, sprint_id).await?;
+    let existing = load_detail(&state.db, project_id, sprint_id).await?;
     if existing.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest(
             "completed sprints are read-only".into(),
@@ -341,7 +209,7 @@ pub async fn update_sprint(
     .execute(&state.db)
     .await?;
 
-    let detail = load_detail(&state, project_id, sprint_id).await?;
+    let detail = load_detail(&state.db, project_id, sprint_id).await?;
     state.events.broadcast(
         project_id,
         ProjectEvent::SprintUpdated {
@@ -430,7 +298,7 @@ pub async fn start_sprint(
             .broadcast(project_id, ProjectEvent::SprintCreated { sprint });
     }
 
-    let detail = load_detail(&state, project_id, sprint_id).await?;
+    let detail = load_detail(&state.db, project_id, sprint_id).await?;
     state.events.broadcast(
         project_id,
         ProjectEvent::SprintStarted {
@@ -470,7 +338,7 @@ pub async fn end_sprint(
     .await?;
     let planned = plan_next_sprint(&mut tx, project_id, duration_days).await?;
     tx.commit().await?;
-    let objectives = load_objectives(&state, sprint_id).await?;
+    let objectives = load_objectives(&state.db, sprint_id).await?;
     let detail = SprintDetail { sprint, objectives };
     state.events.broadcast(
         project_id,
@@ -498,54 +366,11 @@ pub async fn create_objective(
     Json(body): Json<CreateObjectiveRequest>,
 ) -> AppResult<Json<SprintObjective>> {
     Ok(Json(
-        insert_objective(&state, &user, project_id, sprint_id, body).await?,
+        state
+            .sprints
+            .create_objective(user.id, project_id, sprint_id, body)
+            .await?,
     ))
-}
-
-/// Adds an objective to a sprint for a project member and broadcasts it.
-pub async fn insert_objective(
-    state: &AppState,
-    user: &AuthUser,
-    project_id: Uuid,
-    sprint_id: Uuid,
-    body: CreateObjectiveRequest,
-) -> AppResult<SprintObjective> {
-    require_member(state, project_id, user.id).await?;
-    let sprint = load_detail(state, project_id, sprint_id).await?;
-    if sprint.sprint.status == SprintStatus::Completed {
-        return Err(AppError::BadRequest(
-            "completed sprints are read-only".into(),
-        ));
-    }
-    let title = body.title.trim();
-    if title.is_empty() {
-        return Err(AppError::BadRequest("title required".into()));
-    }
-    let max: (Option<f64>,) =
-        sqlx::query_as("SELECT MAX(position) FROM sprint_objectives WHERE sprint_id = $1")
-            .bind(sprint_id)
-            .fetch_one(&state.db)
-            .await?;
-    let position = max.0.unwrap_or(-1.0) + 1.0;
-    let obj = sqlx::query_as::<_, SprintObjective>(
-        "INSERT INTO sprint_objectives (sprint_id, title, position)
-         VALUES ($1, $2, $3)
-         RETURNING id, sprint_id, title, done, position, created_at",
-    )
-    .bind(sprint_id)
-    .bind(title)
-    .bind(position)
-    .fetch_one(&state.db)
-    .await?;
-
-    state.events.broadcast(
-        project_id,
-        ProjectEvent::SprintObjectiveCreated {
-            sprint_id,
-            objective: obj.clone(),
-        },
-    );
-    Ok(obj)
 }
 
 #[utoipa::path(
@@ -560,7 +385,7 @@ pub async fn update_objective(
     Json(body): Json<UpdateObjectiveRequest>,
 ) -> AppResult<Json<SprintObjective>> {
     require_member(&state, project_id, user.id).await?;
-    let sprint = load_detail(&state, project_id, sprint_id).await?;
+    let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed && body.title.is_some() {
         return Err(AppError::BadRequest(
             "completed sprints are read-only".into(),
@@ -621,7 +446,7 @@ pub async fn delete_objective(
     Path((project_id, sprint_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> AppResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let sprint = load_detail(&state, project_id, sprint_id).await?;
+    let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest(
             "completed sprints are read-only".into(),

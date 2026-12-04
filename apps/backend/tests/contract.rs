@@ -17,6 +17,12 @@ use project_manager::{
         SprintStatus, TaskPriority,
     },
 };
+use project_manager::{
+    repositories::{
+        features::FeatureRepository, projects::ProjectRepository, sprints::SprintRepository,
+    },
+    services::{features::Features, projects::Projects, sprints::Sprints},
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -32,9 +38,12 @@ fn offline_state() -> AppState {
             project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
             Default::default(),
         ),
+        projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
+        features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
+        sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
         alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
         oauth: project_manager::services::oauth::OAuth::new(
-            project_manager::http::repositories::oauth::PgOAuthRepository::new(db.clone()),
+            project_manager::oauth::repositories::oauth::PgOAuthRepository::new(db.clone()),
             "http://localhost",
         ),
         db,

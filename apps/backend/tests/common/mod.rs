@@ -22,6 +22,12 @@ use project_manager::{
         },
     },
 };
+use project_manager::{
+    repositories::{
+        features::FeatureRepository, projects::ProjectRepository, sprints::SprintRepository,
+    },
+    services::{features::Features, projects::Projects, sprints::Sprints},
+};
 use uuid::Uuid;
 
 pub const ORIGIN: &str = "https://pm.example.com";
@@ -278,6 +284,9 @@ pub fn offline_state(oauth: OAuth) -> AppState {
             Default::default(),
         ),
         events: Default::default(),
+        projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
+        features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
+        sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
         alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
         oauth,
         db,

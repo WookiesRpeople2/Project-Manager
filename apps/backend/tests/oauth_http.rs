@@ -8,7 +8,7 @@ use axum::{
     Router,
 };
 use common::{challenge, CALLBACK, ORIGIN, VERIFIER};
-use project_manager::http::{auth, router};
+use project_manager::{app, http::auth};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use url::Url;
@@ -34,7 +34,7 @@ async fn send(app: &Router, request: Request<Body>) -> Reply {
 }
 
 fn app() -> Router {
-    router::app().with_state(common::offline_state(common::oauth()))
+    app::router(common::offline_state(common::oauth()))
 }
 
 fn get(path: &str) -> Request<Body> {
@@ -288,7 +288,7 @@ async fn the_consent_api_requires_a_signed_in_user() {
 
 #[tokio::test]
 async fn mcp_clients_may_call_oauth_endpoints_cross_origin_but_not_the_app_api() {
-    let app = app().layer(router::cors(ORIGIN.parse().unwrap()));
+    let app = app().layer(app::cors(ORIGIN.parse().unwrap()));
     let preflight = |path: &str| {
         Request::builder()
             .method(Method::OPTIONS)
@@ -337,7 +337,7 @@ fn form(path: &str, body: String) -> Request<Body> {
 #[tokio::test]
 async fn clients_revoke_tokens_at_the_rfc_7009_endpoint() {
     let oauth = common::oauth();
-    let app = router::app().with_state(common::offline_state(oauth.clone()));
+    let app = app::router(common::offline_state(oauth.clone()));
     let (client_id, tokens) = common::connect(&oauth, Uuid::new_v4()).await;
 
     let revoked = send(
@@ -388,7 +388,7 @@ async fn clients_revoke_tokens_at_the_rfc_7009_endpoint() {
 #[tokio::test]
 async fn signed_in_users_list_and_revoke_connected_apps() {
     let oauth = common::oauth();
-    let app = router::app().with_state(common::offline_state(oauth.clone()));
+    let app = app::router(common::offline_state(oauth.clone()));
     let user = Uuid::new_v4();
     let login = auth::create_token(user, common::JWT_SECRET).unwrap();
     let (_, tokens) = common::connect(&oauth, user).await;

@@ -286,6 +286,20 @@ pub struct RegisterResponse {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateFeatureRequest {
+    pub name: String,
+    pub description: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateFeatureRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateProjectRequest {
     pub name: String,
 }
