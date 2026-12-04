@@ -66,6 +66,8 @@ struct Subcommand {
 struct CommandOption {
     name: String,
     value: Value,
+    #[serde(default)]
+    focused: bool,
 }
 
 impl Subcommand {
@@ -89,10 +91,9 @@ impl Subcommand {
 }
 
 pub fn task_commands() -> [Value; 1] {
-    let project = json!({"type":3,"name":"project","description":"Project ID from its board URL","required":true});
-    let column =
-        json!({"type":3,"name":"column","description":"Board column name or ID","required":true});
-    let task = json!({"type":4,"name":"task","description":"Task number shown on the board card","required":true,"min_value":1,"max_value":i32::MAX});
+    let project = json!({"type":3,"name":"project","description":"Choose a project","required":true,"autocomplete":true});
+    let column = json!({"type":3,"name":"column","description":"Choose a board column","required":true,"autocomplete":true});
+    let task = json!({"type":3,"name":"task","description":"Choose a task by title or number","required":true,"autocomplete":true});
     let title = json!({"type":3,"name":"title","description":"Task title","max_length":256});
     let description = json!({"type":3,"name":"description","description":"Task description"});
     let mut create_title = title.clone();
@@ -159,19 +160,119 @@ pub async fn interact(
             });
             Ok(Json(json!({"type": 5, "data": {"flags": 64}})))
         }
+        4 => {
+            let member = interaction.member.ok_or(StatusCode::BAD_REQUEST)?;
+            let command = interaction.data.ok_or(StatusCode::BAD_REQUEST)?;
+            let choices = match tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                task_choices(&state, &member.user.id, &command),
+            )
+            .await
+            {
+                Ok(Ok(choices)) => choices,
+                Ok(Err(error @ (AppError::Sqlx(_) | AppError::Internal(_)))) => {
+                    tracing::warn!("Discord task autocomplete failed: {error}");
+                    Vec::new()
+                }
+                _ => Vec::new(),
+            };
+            Ok(Json(json!({"type": 8, "data": {"choices": choices}})))
+        }
         _ => Err(StatusCode::BAD_REQUEST),
     }
 }
 
-async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppResult<String> {
-    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE discord_id = $1")
+fn choice(name: &str, value: impl serde::Serialize) -> Value {
+    json!({"name": name.chars().take(100).collect::<String>(), "value": value})
+}
+
+async fn task_choices(
+    state: &AppState,
+    discord_id: &str,
+    command: &Command,
+) -> AppResult<Vec<Value>> {
+    let command = command.task_subcommand()?;
+    let Some(focused) = command.options.iter().find(|option| option.focused) else {
+        return Ok(Vec::new());
+    };
+    let user_id = linked_user(state, discord_id).await?;
+    let query = match &focused.value {
+        Value::String(value) => value.trim().to_owned(),
+        _ => return Ok(Vec::new()),
+    };
+    if focused.name == "project" {
+        let projects: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT p.id, p.name FROM projects p
+             JOIN project_members m ON m.project_id = p.id
+             WHERE m.user_id = $1 AND strpos(lower(p.name), lower($2)) > 0
+             ORDER BY lower(p.name), p.id LIMIT 25",
+        )
+        .bind(user_id)
+        .bind(query)
+        .fetch_all(&state.db)
+        .await?;
+        return Ok(projects
+            .into_iter()
+            .map(|(id, name)| choice(&name, id))
+            .collect());
+    }
+
+    let Some(project_id) = command
+        .text("project")
+        .and_then(|value| Uuid::parse_str(value).ok())
+    else {
+        return Ok(Vec::new());
+    };
+    crate::auth::require_member(state, project_id, user_id).await?;
+    match focused.name.as_str() {
+        "column" => {
+            let columns: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT id, name FROM board_columns
+                 WHERE project_id = $1 AND strpos(lower(name), lower($2)) > 0
+                 ORDER BY position, id LIMIT 25",
+            )
+            .bind(project_id)
+            .bind(query)
+            .fetch_all(&state.db)
+            .await?;
+            Ok(columns
+                .into_iter()
+                .map(|(id, name)| choice(&name, id))
+                .collect())
+        }
+        "task" => {
+            let tasks: Vec<(i32, String)> = sqlx::query_as(
+                "SELECT task_number, title FROM tasks
+                 WHERE project_id = $1 AND task_number > 0 AND
+                    (strpos(lower(title), lower($2)) > 0 OR starts_with(task_number::text, ltrim($2, '#')))
+                 ORDER BY task_number DESC LIMIT 25",
+            )
+            .bind(project_id)
+            .bind(query)
+            .fetch_all(&state.db)
+            .await?;
+            Ok(tasks
+                .into_iter()
+                .map(|(number, title)| choice(&format!("#{number} {title}"), number.to_string()))
+                .collect())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+async fn linked_user(state: &AppState, discord_id: &str) -> AppResult<Uuid> {
+    sqlx::query_scalar("SELECT id FROM users WHERE discord_id = $1")
         .bind(discord_id)
         .fetch_optional(&state.db)
         .await?
-        .ok_or(AppError::Unauthorized)?;
+        .ok_or(AppError::Unauthorized)
+}
+
+async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppResult<String> {
+    let user_id = linked_user(state, discord_id).await?;
     let command = command.task_subcommand()?;
     let project_id = Uuid::parse_str(command.required_text("project")?)
-        .map_err(|_| AppError::BadRequest("Enter the project ID from the board URL.".into()))?;
+        .map_err(|_| AppError::BadRequest("Choose a project from the suggestions.".into()))?;
     crate::auth::require_member(state, project_id, user_id).await?;
 
     let (verb, task) = match command.name.as_str() {
@@ -241,9 +342,8 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
 
 async fn task_id(state: &AppState, project_id: Uuid, command: &Subcommand) -> AppResult<Uuid> {
     let number = command
-        .option("task")
-        .and_then(Value::as_i64)
-        .and_then(|number| i32::try_from(number).ok())
+        .text("task")
+        .and_then(|number| number.trim().trim_start_matches('#').parse::<i32>().ok())
         .filter(|number| *number > 0)
         .ok_or_else(|| AppError::BadRequest("Enter a valid task number.".into()))?;
     sqlx::query_scalar("SELECT id FROM tasks WHERE project_id = $1 AND task_number = $2")
@@ -297,7 +397,7 @@ mod tests {
                     "name": "move",
                     "options": [
                         {"type": 3, "name": "project", "value": "project-id"},
-                        {"type": 4, "name": "task", "value": 42},
+                        {"type": 3, "name": "task", "value": "42"},
                         {"type": 3, "name": "column", "value": "Done"},
                     ],
                 }],
@@ -308,7 +408,7 @@ mod tests {
         let subcommand = command.task_subcommand().unwrap();
         assert_eq!(subcommand.name, "move");
         assert_eq!(subcommand.required_text("project").unwrap(), "project-id");
-        assert_eq!(subcommand.option("task").and_then(Value::as_i64), Some(42));
+        assert_eq!(subcommand.text("task"), Some("42"));
         assert_eq!(subcommand.required_text("column").unwrap(), "Done");
     }
 
