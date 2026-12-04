@@ -40,6 +40,25 @@ struct DiscordUser {
 #[derive(Deserialize)]
 struct Command {
     name: String,
+    #[serde(default)]
+    options: Vec<Subcommand>,
+}
+
+impl Command {
+    fn task_subcommand(&self) -> AppResult<&Subcommand> {
+        match (self.name.as_str(), self.options.as_slice()) {
+            ("task", [subcommand]) if subcommand.kind == 1 => Ok(subcommand),
+            _ => Err(AppError::BadRequest("Unknown task command.".into())),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Subcommand {
+    name: String,
+    #[serde(rename = "type")]
+    kind: u8,
+    #[serde(default)]
     options: Vec<CommandOption>,
 }
 
@@ -49,7 +68,7 @@ struct CommandOption {
     value: Value,
 }
 
-impl Command {
+impl Subcommand {
     fn option(&self, name: &str) -> Option<&Value> {
         self.options
             .iter()
@@ -69,7 +88,7 @@ impl Command {
     }
 }
 
-pub fn task_commands() -> [Value; 3] {
+pub fn task_commands() -> [Value; 1] {
     let project = json!({"type":3,"name":"project","description":"Project ID from its board URL","required":true});
     let column =
         json!({"type":3,"name":"column","description":"Board column name or ID","required":true});
@@ -78,14 +97,21 @@ pub fn task_commands() -> [Value; 3] {
     let description = json!({"type":3,"name":"description","description":"Task description"});
     let mut create_title = title.clone();
     create_title["required"] = json!(true);
-    [
-        json!({"name":"task-create","description":"Create a board task","contexts":[0],"integration_types":[0],
-            "options":[project, column, create_title, description]}),
-        json!({"name":"task-edit","description":"Edit a board task title or description","contexts":[0],"integration_types":[0],
-            "options":[project, task, title, description]}),
-        json!({"name":"task-move","description":"Move a board task to the end of a column","contexts":[0],"integration_types":[0],
-            "options":[project, task, column]}),
-    ]
+    [json!({
+        "type": 1,
+        "name": "task",
+        "description": "Manage board tasks",
+        "contexts": [0],
+        "integration_types": [0],
+        "options": [
+            {"type": 1, "name": "create", "description": "Create a board task",
+                "options": [project, column, create_title, description]},
+            {"type": 1, "name": "edit", "description": "Edit a board task title or description",
+                "options": [project, task, title, description]},
+            {"type": 1, "name": "move", "description": "Move a board task to the end of a column",
+                "options": [project, task, column]},
+        ],
+    })]
 }
 
 fn verify(key: &[u8], headers: &HeaderMap, body: &[u8], now: i64) -> Option<()> {
@@ -143,12 +169,13 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
         .fetch_optional(&state.db)
         .await?
         .ok_or(AppError::Unauthorized)?;
+    let command = command.task_subcommand()?;
     let project_id = Uuid::parse_str(command.required_text("project")?)
         .map_err(|_| AppError::BadRequest("Enter the project ID from the board URL.".into()))?;
     crate::auth::require_member(state, project_id, user_id).await?;
 
     let (verb, task) = match command.name.as_str() {
-        "task-create" => {
+        "create" => {
             let sprint_id: Uuid = sqlx::query_scalar(
                 "SELECT id FROM sprints WHERE project_id = $1 AND status = 'active'",
             )
@@ -172,7 +199,7 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
                 tasks::create(state, user_id, project_id, body).await?,
             )
         }
-        "task-edit" => {
+        "edit" => {
             let title = command
                 .text("title")
                 .map(|_| command.required_text("title").map(str::to_owned))
@@ -183,7 +210,7 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
                     "Enter a title or description to edit.".into(),
                 ));
             }
-            let task_id = task_id(state, project_id, &command).await?;
+            let task_id = task_id(state, project_id, command).await?;
             let body = UpdateTaskRequest {
                 title,
                 description,
@@ -199,8 +226,8 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
                 tasks::update(state, user_id, project_id, task_id, body).await?,
             )
         }
-        "task-move" => {
-            let task_id = task_id(state, project_id, &command).await?;
+        "move" => {
+            let task_id = task_id(state, project_id, command).await?;
             let column_id = column_id(state, project_id, command.required_text("column")?).await?;
             (
                 "Moved",
@@ -212,7 +239,7 @@ async fn execute(state: &AppState, discord_id: &str, command: Command) -> AppRes
     Ok(format!("{verb} task #{}.", task.task_number))
 }
 
-async fn task_id(state: &AppState, project_id: Uuid, command: &Command) -> AppResult<Uuid> {
+async fn task_id(state: &AppState, project_id: Uuid, command: &Subcommand) -> AppResult<Uuid> {
     let number = command
         .option("task")
         .and_then(Value::as_i64)
@@ -258,6 +285,32 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn task_move_reads_the_nested_discord_options() {
+        let interaction: Interaction = serde_json::from_value(json!({
+            "type": 2,
+            "data": {
+                "name": "task",
+                "options": [{
+                    "type": 1,
+                    "name": "move",
+                    "options": [
+                        {"type": 3, "name": "project", "value": "project-id"},
+                        {"type": 4, "name": "task", "value": 42},
+                        {"type": 3, "name": "column", "value": "Done"},
+                    ],
+                }],
+            },
+        }))
+        .unwrap();
+        let command = interaction.data.unwrap();
+        let subcommand = command.task_subcommand().unwrap();
+        assert_eq!(subcommand.name, "move");
+        assert_eq!(subcommand.required_text("project").unwrap(), "project-id");
+        assert_eq!(subcommand.option("task").and_then(Value::as_i64), Some(42));
+        assert_eq!(subcommand.required_text("column").unwrap(), "Done");
+    }
 
     #[test]
     fn discord_signature_covers_the_timestamp_and_raw_body() {

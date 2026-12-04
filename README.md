@@ -69,17 +69,17 @@ The contract is never public: the server has no route for it (covered by a test)
 To enable slash commands, configure `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`,
 and `DISCORD_INTERACTIONS_PUBLIC_KEY` with the values from the Discord application.
 In the Discord Developer Portal, set the Interactions Endpoint URL to
-`https://<your-app-host>/api/discord/interactions`. The backend registers the
-commands on startup. Install the bot in your server using its Project Manager
-integration invite.
+`https://<your-app-host>/api/discord/interactions`.
+On startup, the backend replaces the application’s global commands with `/task`.
+Install the bot in your server using its Project Manager integration invite.
 
 In Project Manager, connect your Discord account and join the project you want
 to update. Use the project ID from its board URL, the column name shown on the
 board, and the task number shown on a card.
 
-- `/task-create project:<id> column:<name> title:<title>` adds a task to the end of the column in the active sprint. A description is optional.
-- `/task-edit project:<id> task:<number>` updates the title, description, or both.
-- `/task-move project:<id> task:<number> column:<name>` moves the task to the end of the destination column.
+- `/task create project:<id> column:<name> title:<title>` adds a task to the end of the column in the active sprint. A description is optional.
+- `/task edit project:<id> task:<number>` updates the title, description, or both.
+- `/task move project:<id> task:<number> column:<name>` moves the task to the end of the destination column.
 
 If a column name is ambiguous, use its column ID from
 `GET /api/projects/<project-id>`.
