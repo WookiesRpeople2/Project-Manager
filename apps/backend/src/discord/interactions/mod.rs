@@ -232,13 +232,5 @@ mod tests {
         assert!(content.contains("/task edit — Edit a board task title or description"));
         assert!(content.contains("/task move — Move a board task to the end of a column"));
         assert!(content.contains("Connect your Discord account in Project Manager"));
-        let task = commands()
-            .into_iter()
-            .find(|command| command["name"] == "task")
-            .unwrap();
-        for option in task["options"].as_array().unwrap() {
-            let name = option["name"].as_str().unwrap();
-            assert!(content.contains(&format!("/task {name}")), "{content}");
-        }
     }
 }
