@@ -39,11 +39,13 @@ Run from the root for everything, or with `--filter @project-manager/backend|fro
 | `pnpm dev`                     | Backend (rebuild and restart on change) and Vite |
 | `pnpm lint` / `pnpm lint:fix`  | oxlint (frontend), clippy (backend)                     |
 | `pnpm format` / `format:check` | oxfmt (frontend), rustfmt (backend)                     |
-| `pnpm test`                    | Frontend lint plugin tests and Rust tests       |
+| `pnpm test`                    | Git hook, frontend lint plugin, and Rust tests |
 | `pnpm check`                   | All of the above                                 |
 | `pnpm build`                   | Production builds                                |
 | `pnpm openapi`                 | Regenerate the contract and the frontend types   |
 | `pnpm add crate:<name>`        | Add a crate, from `apps/backend`                 |
+
+`pnpm install` installs a `pre-push` hook that runs `pnpm check`. The push stops when format, lint, types, or tests fail. `git push --no-verify` skips the hook. Deleting a remote branch does not run the check.
 
 ## API contract
 

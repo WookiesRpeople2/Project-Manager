@@ -17,7 +17,7 @@ Open http://localhost:5173. For service port conflicts, see [README.md](README.m
 
 ## Verify changes
 
-Run `pnpm check` from the repository root to check formatting, lint, types, and tests. Oxlint reports frontend TypeScript diagnostics during linting. After changing the API contract, run `pnpm openapi` and include the updated contract and generated types.
+Run `pnpm check` from the repository root to check formatting, lint, types, and tests. `pnpm install` installs a pre-push hook that runs the same check. Oxlint reports frontend TypeScript diagnostics during linting. After changing the API contract, run `pnpm openapi` and include the updated contract and generated types.
 
 ## Backend changes
 

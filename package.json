@@ -11,7 +11,8 @@
     "lint:fix": "pnpm -r --no-bail run lint:fix",
     "format": "pnpm -r --no-bail run format",
     "format:check": "pnpm -r --no-bail run format:check",
-    "test": "pnpm -r --no-bail run test",
+    "test": "node --test \"scripts/**/*.test.mjs\" && pnpm -r --no-bail run test",
+    "prepare": "node scripts/install-git-hooks.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm -r --no-bail run typecheck && pnpm test",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down"
