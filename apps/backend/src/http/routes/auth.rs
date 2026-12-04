@@ -6,13 +6,13 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set, SqlErr,
 };
 
-use crate::email::verification;
+use crate::email::{magic_links, verification};
 use crate::http::{
     entities::users,
     error::AppError,
     models::{
-        AuthResponse, LoginRequest, OkResponse, RegisterRequest, RegisterResponse,
-        ResendVerificationRequest, User, VerifyEmailRequest,
+        AuthResponse, ConsumeMagicLinkRequest, LoginRequest, MagicLinkRequest, OkResponse,
+        RegisterRequest, RegisterResponse, ResendVerificationRequest, User, VerifyEmailRequest,
     },
     platform::tokens::{hash_token, new_verify_token},
 };
@@ -32,16 +32,21 @@ pub async fn register(
     State(state): State<AppState>,
     Json(body): Json<RegisterRequest>,
 ) -> ApiResult<Json<RegisterResponse>> {
-    if body.email.trim().is_empty() || body.password.len() < 6 {
+    if body.email.trim().is_empty()
+        || matches!(&body.password, Some(password) if password.len() < 6)
+    {
         return Err(AppError::BadRequest(
             "email required and password must be at least 6 characters".into(),
         )
         .into());
     }
+    if body.password.is_none() && state.email.is_none() {
+        return Err(email_not_configured().into());
+    }
 
     let email = body.email.trim().to_lowercase();
     let name = body.name.trim().to_string();
-    let hash = hash_password(&body.password)?;
+    let hash = body.password.as_deref().map(hash_password).transpose()?;
     let (raw_token, token_hash, expires_at) = new_verify_token();
     let email_configured = state.email.is_some();
 
@@ -64,6 +69,18 @@ pub async fn register(
         _ => error.into(),
     })?;
     let user = User::from(user);
+
+    if let (Some(client), None) = (&state.email, &body.password) {
+        if let Some(message) =
+            magic_links::issue(&state.db, &state.frontend_origin, &user.email).await?
+        {
+            client.send(&message).await?;
+        }
+        return Ok(Json(RegisterResponse {
+            email: user.email,
+            session: None,
+        }));
+    }
 
     if let Some(client) = &state.email {
         verification::send(
@@ -104,7 +121,10 @@ pub async fn login(
         .await?
         .ok_or(AppError::Unauthorized)?;
 
-    if !verify_password(&body.password, &row.password_hash)? {
+    let Some(hash) = row.password_hash.as_deref() else {
+        return Err(AppError::Unauthorized.into());
+    };
+    if !verify_password(&body.password, hash)? {
         return Err(AppError::Unauthorized.into());
     }
     if row.email_verified_at.is_none() {
@@ -167,7 +187,7 @@ pub async fn resend_verification(
 ) -> ApiResult<Json<OkResponse>> {
     let email = body.email.trim().to_lowercase();
     let Some(client) = &state.email else {
-        return Err(AppError::BadRequest("email delivery is not configured".into()).into());
+        return Err(email_not_configured().into());
     };
 
     let row = users::Entity::find()
@@ -187,6 +207,47 @@ pub async fn resend_verification(
     }
 
     Ok(Json(OkResponse { ok: true }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/magic-link",
+    tag = "auth",
+    security(()),
+)]
+pub async fn request_magic_link(
+    State(state): State<AppState>,
+    Json(body): Json<MagicLinkRequest>,
+) -> ApiResult<Json<OkResponse>> {
+    let Some(client) = &state.email else {
+        return Err(email_not_configured().into());
+    };
+    // Always succeed to avoid email enumeration.
+    if let Some(message) =
+        magic_links::issue(&state.db, &state.frontend_origin, &body.email).await?
+    {
+        magic_links::deliver_later(client.clone(), message);
+    }
+    Ok(Json(OkResponse { ok: true }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/magic-link/consume",
+    tag = "auth",
+    security(()),
+)]
+pub async fn consume_magic_link(
+    State(state): State<AppState>,
+    Json(body): Json<ConsumeMagicLinkRequest>,
+) -> ApiResult<Json<AuthResponse>> {
+    let user = magic_links::consume(&state.db, &body.token).await?;
+    let token = create_token(user.id, &state.jwt_secret)?;
+    Ok(Json(AuthResponse { token, user }))
+}
+
+fn email_not_configured() -> AppError {
+    AppError::BadRequest("email delivery is not configured".into())
 }
 
 #[utoipa::path(get, path = "/api/auth/me", tag = "auth")]

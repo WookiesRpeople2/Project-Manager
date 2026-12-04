@@ -39,7 +39,7 @@ pub async fn database() -> DatabaseConnection {
 pub async fn user(db: &DatabaseConnection, name: &str) -> Uuid {
     users::ActiveModel {
         email: Set(format!("{}@example.com", Uuid::new_v4())),
-        password_hash: Set(String::new()),
+        password_hash: Set(None),
         name: Set(name.into()),
         ..Default::default()
     }

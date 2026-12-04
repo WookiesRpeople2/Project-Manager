@@ -7,8 +7,8 @@ pub struct Model {
     pub id: Uuid,
     #[sea_orm(column_type = "Text", unique)]
     pub email: String,
-    #[sea_orm(column_type = "Text")]
-    pub password_hash: String,
+    #[sea_orm(column_type = "Text", nullable)]
+    pub password_hash: Option<String>,
     #[sea_orm(column_type = "Text")]
     pub name: String,
     pub created_at: DateTimeUtc,
@@ -27,6 +27,10 @@ pub struct Model {
     pub discord_username: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
     pub discord_access_token: Option<String>,
+    #[sea_orm(column_type = "Text", nullable, unique)]
+    pub magic_link_token_hash: Option<String>,
+    pub magic_link_expires_at: Option<DateTimeUtc>,
+    pub magic_link_sent_at: Option<DateTimeUtc>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

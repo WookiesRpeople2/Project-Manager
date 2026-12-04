@@ -116,6 +116,7 @@ The OAuth endpoints that clients discover automatically:
 
 ## Features
 
+- **Sign-in** — password or one-time emailed link (valid 15 minutes; needs `RESEND_API_KEY`)
 - **Kanban** — drag tasks between columns; live sync via WebSockets
 - **Specs** — goal, acceptance criteria checklist, Markdown details per task
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads

@@ -5,9 +5,10 @@ mod support;
 
 use chrono::{Duration, SubsecRound, Utc};
 use project_manager::{
-    email::alerts as email,
+    email::{alerts as email, magic_links},
     github::{commits, repos},
     http::{
+        entities::users,
         events::ProjectEvents,
         migration::{self, Migrator},
         models::{
@@ -28,7 +29,10 @@ use project_manager::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
 };
-use sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
+use sea_orm::{
+    ActiveModelTrait, ConnectionTrait, Database, DbBackend, EntityTrait, IntoActiveModel, Set,
+    Statement,
+};
 use sea_orm_migration::MigratorTrait;
 use support::{database, user};
 use uuid::Uuid;
@@ -492,4 +496,55 @@ async fn migrating_adopts_the_legacy_ledger_without_rerunning_migrations() {
         .execute_unprepared(&format!("DROP DATABASE {name}"))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL pointing at a Postgres database"]
+async fn magic_links_are_rate_limited_single_use_and_verify_the_account() {
+    let db = database().await;
+    let id = user(&db, "Linked").await;
+    let account = users::Entity::find_by_id(id)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut unverified = account.clone().into_active_model();
+    unverified.password_hash = Set(Some("chosen-before-proof".into()));
+    unverified.update(&db).await.unwrap();
+
+    assert!(magic_links::issue(&db, "http://app", "nobody@example.com")
+        .await
+        .unwrap()
+        .is_none());
+    let message = magic_links::issue(&db, "http://app/", &account.email.to_uppercase())
+        .await
+        .unwrap()
+        .expect("a known address gets a link");
+    assert_eq!(message.to, account.email);
+    assert!(
+        magic_links::issue(&db, "http://app", &account.email)
+            .await
+            .unwrap()
+            .is_none(),
+        "a second link within the cooldown is refused"
+    );
+
+    let token = message
+        .text
+        .split("http://app/magic-link?token=")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("the email carries the sign-in url");
+    let signed_in = magic_links::consume(&db, token).await.unwrap();
+    assert_eq!(signed_in.id, id);
+    assert!(magic_links::consume(&db, token).await.is_err());
+
+    let account = users::Entity::find_by_id(id)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(account.email_verified_at.is_some());
+    assert_eq!(account.password_hash, None);
+    assert_eq!(account.magic_link_token_hash, None);
 }

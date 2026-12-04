@@ -79,6 +79,7 @@ impl MigratorTrait for Migrator {
             "022_stalled_task_days_default_zero",
             "023_oauth",
             "024_oauth_revocation",
+            "025_magic_links",
             // Re-applies the safe rewrite of 008 once on databases that recorded the
             // older Todo→Reviewing version of 008 under the same name.
             "008_board_columns_no_todo_rename" from "008_board_columns",

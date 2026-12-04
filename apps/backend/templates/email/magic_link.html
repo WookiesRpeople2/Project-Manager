@@ -1,0 +1,39 @@
+{% extends "email/base.html" %}
+
+{% block title %}Sign in{% endblock %}
+
+{% block preheader %}Your one-time link to sign in to Project Manager.{% endblock %}
+
+{% block eyebrow %}
+<p style="margin:0;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#8b949e;">
+  Account security
+</p>
+{% endblock %}
+
+{% block heading %}Sign in to Project Manager{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 12px 0;color:#c6ccd3;">
+  Hi {{ name }},
+</p>
+<p style="margin:0;color:#c6ccd3;">
+  Use the button below to sign in. The link works once and expires in
+  <strong style="color:#f2f4f5;">{{ minutes }} minutes</strong>.
+</p>
+{% endblock %}
+
+{% block cta %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td style="border-radius:4px;background:#3ddc97;">
+      <a href="{{ sign_in_url }}" style="display:inline-block;padding:12px 20px;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:14px;font-weight:650;color:#06140f;text-decoration:none;border-radius:4px;">
+        Sign in
+      </a>
+    </td>
+  </tr>
+</table>
+{% endblock %}
+
+{% block footnote %}
+If you didn’t ask for this link, you can ignore this message.
+{% endblock %}
