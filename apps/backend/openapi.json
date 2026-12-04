@@ -488,6 +488,138 @@
         ]
       }
     },
+    "/api/oauth/consent": {
+      "get": {
+        "tags": [
+          "oauth"
+        ],
+        "operationId": "review_authorization",
+        "parameters": [
+          {
+            "name": "response_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthConsent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "operationId": "decide_authorization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthRedirect"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects": {
       "get": {
         "tags": [
@@ -4974,6 +5106,118 @@
           "position": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "OAuthAuthorizationRequest": {
+        "type": "object",
+        "description": "The query string an MCP client sends to the authorization endpoint\n(OAuth 2.1 authorization request with PKCE and an RFC 8707 resource indicator).",
+        "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code_challenge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code_challenge_method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "response_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OAuthConsent": {
+        "type": "object",
+        "required": [
+          "client_name",
+          "redirect_uri",
+          "local_redirect",
+          "scope",
+          "error_redirect"
+        ],
+        "properties": {
+          "client_name": {
+            "type": "string"
+          },
+          "error_redirect": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the request is invalid in a way the client must hear about; send the user there."
+          },
+          "local_redirect": {
+            "type": "boolean",
+            "description": "True when the client receives the code on this machine (loopback or a native app scheme),\nso the consent page cannot vouch for who is on the other end."
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        }
+      },
+      "OAuthDecisionRequest": {
+        "type": "object",
+        "required": [
+          "approve",
+          "request"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "request": {
+            "$ref": "#/components/schemas/OAuthAuthorizationRequest"
+          }
+        }
+      },
+      "OAuthRedirect": {
+        "type": "object",
+        "required": [
+          "redirect_url"
+        ],
+        "properties": {
+          "redirect_url": {
+            "type": "string"
           }
         }
       },

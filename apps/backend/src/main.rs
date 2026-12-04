@@ -2,17 +2,20 @@ use std::{net::SocketAddr, sync::Arc};
 
 use dashmap::DashMap;
 use sqlx::postgres::PgPoolOptions;
-use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
-    migrations, router,
-    routes::discord_interactions::task_commands,
-    services::{
-        discord::DiscordBot, email::EmailClient, files::ObjectStore, notifications,
+    discord::{self, DiscordChannel},
+    http::{router, state::AppState},
+    platform::{
+        discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    state::AppState,
+    repositories::{notifications::PgNotificationRepository, oauth::PgOAuthRepository},
+    services::{
+        notifications::{email::EmailChannel, settings::AlertSettings, worker},
+        oauth::OAuth,
+    },
 };
 
 #[tokio::main]
@@ -79,8 +82,32 @@ async fn main() -> anyhow::Result<()> {
 
     migrations::run(&db).await?;
 
+    let notifications = PgNotificationRepository::new(db.clone());
+    worker::spawn(
+        notifications.clone(),
+        email
+            .clone()
+            .map(|client| EmailChannel::new(client, origin.clone())),
+        discord
+            .clone()
+            .zip(integrations_secrets.clone())
+            .map(|(bot, secrets)| DiscordChannel::new(bot, secrets)),
+        origin.clone(),
+    );
+
+    let events = project_manager::events::ProjectEvents::default();
+    let tasks = project_manager::services::tasks::Tasks::new(
+        project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
+        events.clone(),
+    );
+    let discord_routes = discord::router(tasks.clone(), discord.clone());
+    discord::register_commands(discord.as_ref());
     let state = AppState {
+        events,
+        tasks,
+        oauth: OAuth::new(PgOAuthRepository::new(db.clone()), &origin),
         db,
+        alert_settings: AlertSettings::new(notifications),
         jwt_secret,
         frontend_origin: origin.clone(),
         github_client_id,
@@ -94,27 +121,14 @@ async fn main() -> anyhow::Result<()> {
         integrations_secrets,
         oauth_states: Arc::new(DashMap::new()),
         store,
-        hubs: Arc::new(DashMap::new()),
     };
-    notifications::spawn(state.clone());
-    if let Some(bot) = state
-        .discord
-        .clone()
-        .filter(|bot| bot.interactions_key().is_some())
-    {
-        tokio::spawn(async move {
-            if let Err(error) = bot.register_task_commands(&task_commands()).await {
-                tracing::warn!("{error}");
-            }
-        });
-    }
 
-    let cors = CorsLayer::new()
-        .allow_origin(origin.parse::<axum::http::HeaderValue>()?)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let cors = router::cors(origin.parse()?);
 
-    let app = router::app().layer(cors).with_state(state);
+    let app = router::app()
+        .with_state(state)
+        .merge(discord_routes)
+        .layer(cors);
 
     let addr: SocketAddr = bind.parse()?;
     tracing::info!("listening on {addr}");

@@ -5,12 +5,11 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use project_manager::{
-    auth,
-    http::{MAX_UPLOAD_BYTES, MAX_UPLOAD_MB},
+    http::{auth, router, state::AppState, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB},
     models::UpdateTaskRequest,
-    router,
-    services::files::ObjectStore,
-    state::AppState,
+    platform::files::ObjectStore,
+    repositories::notifications::PgNotificationRepository,
+    services::notifications::settings::AlertSettings,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
         SprintStatus, TaskPriority,
@@ -24,8 +23,19 @@ fn offline_state() -> AppState {
         .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
         .region(aws_sdk_s3::config::Region::new("test"))
         .build();
+    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
     AppState {
-        db: sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap(),
+        events: Default::default(),
+        tasks: project_manager::services::tasks::Tasks::new(
+            project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
+            Default::default(),
+        ),
+        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
+        oauth: project_manager::services::oauth::OAuth::new(
+            project_manager::repositories::oauth::PgOAuthRepository::new(db.clone()),
+            "http://localhost",
+        ),
+        db,
         jwt_secret: "test".into(),
         frontend_origin: "http://localhost".into(),
         github_client_id: None,
@@ -39,7 +49,6 @@ fn offline_state() -> AppState {
         integrations_secrets: None,
         oauth_states: Arc::default(),
         store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
-        hubs: Arc::default(),
     }
 }
 
@@ -202,7 +211,7 @@ fn path_templates_match_their_parameters() {
 #[test]
 fn annotations_are_derived_from_signatures() {
     let query = regex::Regex::new(r"Query<(\w+)>").unwrap();
-    let routes = concat!(env!("CARGO_MANIFEST_DIR"), "/src/routes");
+    let routes = concat!(env!("CARGO_MANIFEST_DIR"), "/src/http/routes");
     for entry in std::fs::read_dir(routes).unwrap() {
         let path = entry.unwrap().path();
         let source = std::fs::read_to_string(&path).unwrap();
@@ -245,5 +254,100 @@ fn vocabularies_agree_everywhere() {
         RoadmapStatus,
         SprintStatus,
         TaskPriority
+    );
+}
+
+struct AlertSettingsFixture {
+    project: Uuid,
+    owner: Uuid,
+    member: Uuid,
+    days: Arc<std::sync::Mutex<i32>>,
+}
+
+#[async_trait::async_trait]
+impl project_manager::repositories::notifications::AlertSettingsRepository
+    for AlertSettingsFixture
+{
+    async fn member_role(
+        &self,
+        project_id: Uuid,
+        user_id: Uuid,
+    ) -> project_manager::error::AppResult<Option<MemberRole>> {
+        Ok(match (project_id == self.project, user_id) {
+            (true, id) if id == self.owner => Some(MemberRole::Owner),
+            (true, id) if id == self.member => Some(MemberRole::Member),
+            _ => None,
+        })
+    }
+
+    async fn stalled_task_days(&self, project_id: Uuid) -> project_manager::error::AppResult<i32> {
+        assert_eq!(project_id, self.project);
+        Ok(*self.days.lock().unwrap())
+    }
+
+    async fn set_stalled_task_days(
+        &self,
+        project_id: Uuid,
+        days: i32,
+    ) -> project_manager::error::AppResult<()> {
+        assert_eq!(project_id, self.project);
+        *self.days.lock().unwrap() = days;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn alert_settings_route_enforces_membership_and_validates_before_saving() {
+    let (project, owner, member, outsider) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut state = offline_state();
+    state.alert_settings = AlertSettings::new(AlertSettingsFixture {
+        project,
+        owner,
+        member,
+        days: Arc::new(std::sync::Mutex::new(4)),
+    });
+    let app = router::app().with_state(state);
+    let request = |user, days: Option<i32>| {
+        let app = app.clone();
+        async move {
+            let token = auth::create_token(user, "test").unwrap();
+            let request = Request::builder()
+                .uri(format!("/api/projects/{project}/stalled-task-alerts"))
+                .method(if days.is_some() { "PUT" } else { "GET" })
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(days.map_or_else(Body::empty, |value| {
+                    Body::from(serde_json::json!({ "days_in_column": value }).to_string())
+                }))
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            )
+        }
+    };
+
+    assert_eq!(request(outsider, None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(request(member, Some(9)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(request(owner, Some(31)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        request(member, None).await,
+        (StatusCode::OK, serde_json::json!({ "days_in_column": 4 }))
+    );
+    assert_eq!(
+        request(owner, Some(0)).await,
+        (StatusCode::OK, serde_json::json!({ "days_in_column": 0 }))
+    );
+    assert_eq!(
+        request(member, None).await,
+        (StatusCode::OK, serde_json::json!({ "days_in_column": 0 }))
     );
 }

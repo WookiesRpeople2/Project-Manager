@@ -598,3 +598,42 @@ pub struct UploadMockupForm {
     pub title: Option<String>,
     pub kind: Option<MockupKind>,
 }
+
+/// The query string an MCP client sends to the authorization endpoint
+/// (OAuth 2.1 authorization request with PKCE and an RFC 8707 resource indicator).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OAuthAuthorizationRequest {
+    pub response_type: Option<String>,
+    pub client_id: Option<String>,
+    pub redirect_uri: Option<String>,
+    pub code_challenge: Option<String>,
+    pub code_challenge_method: Option<String>,
+    pub scope: Option<String>,
+    pub state: Option<String>,
+    pub resource: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OAuthConsent {
+    pub client_name: String,
+    pub redirect_uri: String,
+    /// True when the client receives the code on this machine (loopback or a native app scheme),
+    /// so the consent page cannot vouch for who is on the other end.
+    pub local_redirect: bool,
+    pub scope: String,
+    /// Set when the request is invalid in a way the client must hear about; send the user there.
+    #[schema(required = true)]
+    pub error_redirect: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct OAuthDecisionRequest {
+    pub approve: bool,
+    pub request: OAuthAuthorizationRequest,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OAuthRedirect {
+    pub redirect_url: String,
+}
