@@ -1,17 +1,23 @@
 #![allow(dead_code)]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+};
 
+use chrono::{DateTime, Utc};
 use project_manager::{
     error::AppResult,
     http::state::AppState,
+    models::ConnectedApp,
     platform::files::ObjectStore,
     repositories::{
         notifications::PgNotificationRepository,
-        oauth::{AuthorizationCode, Grant, OAuthClient, OAuthRepository},
+        oauth::{AuthorizationCode, CodeClaim, Grant, OAuthClient, OAuthRepository, Staleness},
     },
     services::{notifications::settings::AlertSettings, oauth::OAuth},
 };
+use uuid::Uuid;
 
 pub const ORIGIN: &str = "https://pm.example.com";
 pub const JWT_SECRET: &str = "test";
@@ -21,6 +27,9 @@ struct Tables {
     clients: Vec<OAuthClient>,
     codes: Vec<AuthorizationCode>,
     grants: Vec<Grant>,
+    authorized_clients: HashSet<String>,
+    /// Used codes and the grant each one issued.
+    used_codes: HashMap<String, Uuid>,
 }
 
 /// In-memory stand-in for the Postgres OAuth tables.
@@ -48,17 +57,29 @@ impl OAuthRepository for MemoryOAuthRepository {
         Ok(())
     }
 
-    async fn take_code(&self, code_hash: &str) -> AppResult<Option<AuthorizationCode>> {
+    async fn claim_code(&self, code_hash: &str, grant_id: Uuid) -> AppResult<CodeClaim> {
         let mut tables = self.0.lock().unwrap();
-        let index = tables
+        if let Some(issued) = tables.used_codes.get(code_hash) {
+            return Ok(CodeClaim::Reused {
+                grant_id: Some(*issued),
+            });
+        }
+        let Some(code) = tables
             .codes
             .iter()
-            .position(|code| code.code_hash == code_hash);
-        Ok(index.map(|index| tables.codes.remove(index)))
+            .find(|code| code.code_hash == code_hash)
+            .cloned()
+        else {
+            return Ok(CodeClaim::Unknown);
+        };
+        tables.used_codes.insert(code_hash.into(), grant_id);
+        Ok(CodeClaim::Claimed(code))
     }
 
     async fn insert_grant(&self, grant: &Grant) -> AppResult<()> {
-        self.0.lock().unwrap().grants.push(grant.clone());
+        let mut tables = self.0.lock().unwrap();
+        tables.authorized_clients.insert(grant.client_id.clone());
+        tables.grants.push(grant.clone());
         Ok(())
     }
 
@@ -101,6 +122,98 @@ impl OAuthRepository for MemoryOAuthRepository {
             grant.previous_refresh_token_hash.as_deref() != Some(refresh_token_hash)
         });
         Ok(tables.grants.len() < before)
+    }
+
+    async fn delete_grant(&self, id: Uuid) -> AppResult<bool> {
+        Ok(self.remove_grants(|grant| grant.id == id))
+    }
+
+    async fn delete_client_grant_by_token(
+        &self,
+        client_id: &str,
+        token_hash: &str,
+    ) -> AppResult<bool> {
+        Ok(self.remove_grants(|grant| {
+            grant.client_id == client_id
+                && (grant.access_token_hash == token_hash || grant.refresh_token_hash == token_hash)
+        }))
+    }
+
+    async fn connected_apps(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> AppResult<Vec<ConnectedApp>> {
+        let tables = self.0.lock().unwrap();
+        let mut apps: Vec<ConnectedApp> = tables
+            .grants
+            .iter()
+            .filter(|grant| grant.user_id == user_id && grant.refresh_expires_at > now)
+            .map(|grant| ConnectedApp {
+                id: grant.id,
+                client_name: tables
+                    .clients
+                    .iter()
+                    .find(|client| client.id == grant.client_id)
+                    .map(|client| client.name.clone())
+                    .unwrap_or_default(),
+                connected_at: grant.created_at,
+                last_refreshed_at: grant.refreshed_at,
+            })
+            .collect();
+        apps.sort_by_key(|app| std::cmp::Reverse(app.connected_at));
+        Ok(apps)
+    }
+
+    async fn delete_user_grant(&self, user_id: Uuid, id: Uuid) -> AppResult<bool> {
+        Ok(self.remove_grants(|grant| grant.id == id && grant.user_id == user_id))
+    }
+
+    async fn delete_stale(&self, staleness: Staleness) -> AppResult<()> {
+        let mut guard = self.0.lock().unwrap();
+        let tables = &mut *guard;
+        tables
+            .grants
+            .retain(|grant| grant.refresh_expires_at > staleness.now);
+        let live: HashSet<Uuid> = tables.grants.iter().map(|grant| grant.id).collect();
+        let used_codes = &mut tables.used_codes;
+        tables.codes.retain(|code| {
+            code.expires_at > staleness.now
+                || used_codes
+                    .get(&code.code_hash)
+                    .is_some_and(|grant| live.contains(grant))
+        });
+        let kept: HashSet<String> = tables
+            .codes
+            .iter()
+            .map(|code| code.code_hash.clone())
+            .collect();
+        used_codes.retain(|code_hash, _| kept.contains(code_hash));
+        let authorized = &tables.authorized_clients;
+        tables.clients.retain(|client| {
+            authorized.contains(&client.id) || client.created_at > staleness.abandoned_before
+        });
+        let clients: HashSet<String> = tables
+            .clients
+            .iter()
+            .map(|client| client.id.clone())
+            .collect();
+        tables
+            .codes
+            .retain(|code| clients.contains(&code.client_id));
+        tables
+            .grants
+            .retain(|grant| clients.contains(&grant.client_id));
+        Ok(())
+    }
+}
+
+impl MemoryOAuthRepository {
+    fn remove_grants(&self, matches: impl Fn(&Grant) -> bool) -> bool {
+        let mut tables = self.0.lock().unwrap();
+        let before = tables.grants.len();
+        tables.grants.retain(|grant| !matches(grant));
+        tables.grants.len() < before
     }
 }
 
@@ -150,6 +263,14 @@ pub fn challenge(verifier: &str) -> String {
 
 /// Runs the whole OAuth flow through the service and returns an MCP access token.
 pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
+    connect(oauth, user).await.1.access_token
+}
+
+/// Registers a public client, approves it for `user` and redeems the code.
+pub async fn connect(
+    oauth: &OAuth,
+    user: uuid::Uuid,
+) -> (String, project_manager::services::oauth::TokenResponse) {
     use project_manager::{
         models::OAuthAuthorizationRequest,
         services::oauth::{ClientRegistration, TokenRequest},
@@ -178,15 +299,15 @@ pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
         .unwrap()
         .1
         .into_owned();
-    oauth
+    let tokens = oauth
         .exchange(TokenRequest {
             grant_type: Some("authorization_code".into()),
             code: Some(code),
             code_verifier: Some(VERIFIER.into()),
-            client_id: Some(client.client_id),
+            client_id: Some(client.client_id.clone()),
             ..Default::default()
         })
         .await
-        .unwrap()
-        .access_token
+        .unwrap();
+    (client.client_id, tokens)
 }

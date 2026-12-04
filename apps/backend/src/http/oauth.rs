@@ -1,5 +1,5 @@
 //! OAuth endpoints MCP clients call directly: discovery metadata (RFC 9728, RFC 8414),
-//! dynamic client registration (RFC 7591) and the token endpoint. They speak the
+//! dynamic client registration (RFC 7591), the token endpoint and token revocation (RFC 7009). They speak the
 //! OAuth wire formats rather than the app's JSON API, so they stay out of OpenAPI.
 //! The authorization endpoint itself is the SPA consent page at `/oauth/authorize`.
 
@@ -21,8 +21,8 @@ use serde_json::json;
 use crate::{
     http::{auth::AuthUser, state::AppState},
     services::oauth::{
-        ClientRegistration, OAuth, OAuthError, OAuthErrorCode, TokenRequest, AUTH_METHODS,
-        GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
+        ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
+        AUTH_METHODS, GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
     },
 };
 
@@ -30,6 +30,7 @@ pub const AUTHORIZE_PAGE: &str = "/oauth/authorize";
 const AUTHORIZATION_SERVER: &str = "/.well-known/oauth-authorization-server";
 const REGISTER: &str = "/api/oauth/register";
 const TOKEN: &str = "/api/oauth/token";
+const REVOKE: &str = "/api/oauth/revoke";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -41,12 +42,13 @@ pub fn routes() -> Router<AppState> {
         .route(AUTHORIZATION_SERVER, get(authorization_server))
         .route(REGISTER, post(register))
         .route(TOKEN, post(token))
+        .route(REVOKE, post(revoke))
 }
 
 /// Paths MCP clients call from arbitrary origins (browser-based clients such as the
 /// MCP Inspector). None of them read cookies, so any origin may call them.
 pub fn is_agent_path(path: &str) -> bool {
-    path.starts_with("/.well-known/oauth-") || [REGISTER, TOKEN, MCP_PATH].contains(&path)
+    path.starts_with("/.well-known/oauth-") || [REGISTER, TOKEN, REVOKE, MCP_PATH].contains(&path)
 }
 
 async fn protected_resource(State(state): State<AppState>) -> Response {
@@ -68,6 +70,8 @@ async fn authorization_server(State(state): State<AppState>) -> Response {
         "authorization_endpoint": format!("{issuer}{AUTHORIZE_PAGE}"),
         "token_endpoint": format!("{issuer}{TOKEN}"),
         "registration_endpoint": format!("{issuer}{REGISTER}"),
+        "revocation_endpoint": format!("{issuer}{REVOKE}"),
+        "revocation_endpoint_auth_methods_supported": AUTH_METHODS,
         "scopes_supported": [MCP_SCOPE],
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
@@ -122,12 +126,7 @@ async fn token(
 ) -> Response {
     let mut request = match form {
         Ok(Form(request)) => request,
-        Err(rejection) => {
-            return oauth_error(OAuthError::new(
-                OAuthErrorCode::InvalidRequest,
-                rejection.body_text(),
-            ))
-        }
+        Err(rejection) => return invalid_form(rejection),
     };
     let basic = basic_credentials(&headers);
     let used_basic = basic.is_some();
@@ -137,17 +136,48 @@ async fn token(
     }
     match state.oauth.exchange(request).await {
         Ok(tokens) => no_store(StatusCode::OK, json!(tokens)),
-        Err(error) => {
-            let invalid_client = error.code == OAuthErrorCode::InvalidClient;
-            let mut response = oauth_error(error);
-            if invalid_client && used_basic {
-                response
-                    .headers_mut()
-                    .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));
-            }
-            response
-        }
+        Err(error) => client_error(error, used_basic),
     }
+}
+
+async fn revoke(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    form: Result<Form<RevocationRequest>, FormRejection>,
+) -> Response {
+    let mut request = match form {
+        Ok(Form(request)) => request,
+        Err(rejection) => return invalid_form(rejection),
+    };
+    let basic = basic_credentials(&headers);
+    let used_basic = basic.is_some();
+    if let Some((client_id, client_secret)) = basic {
+        request.client_id = Some(client_id);
+        request.client_secret = Some(client_secret);
+    }
+    match state.oauth.revoke(request).await {
+        Ok(()) => no_store(StatusCode::OK, json!({})),
+        Err(error) => client_error(error, used_basic),
+    }
+}
+
+fn invalid_form(rejection: FormRejection) -> Response {
+    oauth_error(OAuthError::new(
+        OAuthErrorCode::InvalidRequest,
+        rejection.body_text(),
+    ))
+}
+
+/// An OAuth error that challenges for Basic auth when the client authenticated with it.
+fn client_error(error: OAuthError, used_basic: bool) -> Response {
+    let invalid_client = error.code == OAuthErrorCode::InvalidClient;
+    let mut response = oauth_error(error);
+    if invalid_client && used_basic {
+        response
+            .headers_mut()
+            .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));
+    }
+    response
 }
 
 /// `Authorization: Basic` client credentials, each form-urlencoded (RFC 6749 §2.3.1).

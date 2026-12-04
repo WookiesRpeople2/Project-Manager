@@ -11,7 +11,9 @@ use common::{
 };
 use project_manager::{
     models::OAuthAuthorizationRequest,
-    services::oauth::{ClientRegistration, OAuth, OAuthError, OAuthErrorCode, TokenRequest},
+    services::oauth::{
+        ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
+    },
 };
 use url::Url;
 use uuid::Uuid;
@@ -59,6 +61,33 @@ fn query(url: &str, key: &str) -> Option<String> {
         .query_pairs()
         .find(|(name, _)| name == key)
         .map(|(_, value)| value.into_owned())
+}
+
+fn clocked() -> (OAuth, Arc<AtomicI64>) {
+    let offset = Arc::new(AtomicI64::new(0));
+    let clock_offset = offset.clone();
+    let oauth =
+        OAuth::new(MemoryOAuthRepository::default(), ORIGIN).with_clock(Arc::new(move || {
+            Utc::now() + Duration::seconds(clock_offset.load(Ordering::SeqCst))
+        }));
+    (oauth, offset)
+}
+
+fn refresh_request(client_id: &str, refresh_token: &str) -> TokenRequest {
+    TokenRequest {
+        grant_type: Some("refresh_token".into()),
+        refresh_token: Some(refresh_token.into()),
+        client_id: Some(client_id.into()),
+        ..TokenRequest::default()
+    }
+}
+
+fn revocation(client_id: &str, token: &str) -> RevocationRequest {
+    RevocationRequest {
+        token: Some(token.into()),
+        client_id: Some(client_id.into()),
+        ..RevocationRequest::default()
+    }
 }
 
 async fn approved_code(oauth: &OAuth, user: Uuid) -> (String, String) {
@@ -122,19 +151,186 @@ async fn approved_authorization_issues_a_token_for_the_mcp_server() {
 }
 
 #[tokio::test]
-async fn an_authorization_code_can_be_redeemed_only_once() {
-    let oauth = oauth();
+async fn reusing_an_authorization_code_revokes_the_tokens_it_issued() {
+    let (oauth, offset) = clocked();
     let (client_id, code) = approved_code(&oauth, Uuid::new_v4()).await;
-
-    oauth
+    let tokens = oauth
         .exchange(code_exchange(&client_id, &code))
         .await
         .unwrap();
+
+    offset.store(60 * 60, Ordering::SeqCst);
+    oauth.sweep().await.unwrap();
     let error = oauth
         .exchange(code_exchange(&client_id, &code))
         .await
         .unwrap_err();
-    assert_eq!(error, invalid_grant("unknown or already used code"));
+    assert_eq!(
+        error,
+        invalid_grant("the code was already used; the authorization was revoked")
+    );
+    assert_eq!(
+        oauth.authenticate(&tokens.access_token).await.unwrap(),
+        None
+    );
+    let refresh = oauth
+        .exchange(refresh_request(&client_id, &tokens.refresh_token))
+        .await
+        .unwrap_err();
+    assert_eq!(refresh.code, OAuthErrorCode::InvalidGrant);
+
+    let again = oauth
+        .exchange(code_exchange(&client_id, &code))
+        .await
+        .unwrap_err();
+    assert_eq!(again, invalid_grant("unknown or already used code"));
+}
+
+#[tokio::test]
+async fn users_see_and_revoke_their_connected_apps() {
+    let (oauth, offset) = clocked();
+    let user = Uuid::new_v4();
+    let someone_else = Uuid::new_v4();
+    let (client_id, code) = approved_code(&oauth, user).await;
+    let tokens = oauth
+        .exchange(code_exchange(&client_id, &code))
+        .await
+        .unwrap();
+    let other_token = common::access_token(&oauth, someone_else).await;
+
+    let apps = oauth.connected_apps(user).await.unwrap();
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].client_name, "Claude");
+    assert_eq!(apps[0].last_refreshed_at, None);
+
+    offset.store(10 * 60, Ordering::SeqCst);
+    let refreshed = oauth
+        .exchange(refresh_request(&client_id, &tokens.refresh_token))
+        .await
+        .unwrap();
+    let apps = oauth.connected_apps(user).await.unwrap();
+    assert_eq!(apps.len(), 1);
+    let last_refresh = apps[0].last_refreshed_at.expect("a refresh time");
+    assert!(last_refresh >= apps[0].connected_at + Duration::minutes(10));
+
+    assert!(!oauth.disconnect(someone_else, apps[0].id).await.unwrap());
+    assert_eq!(
+        oauth.authenticate(&refreshed.access_token).await.unwrap(),
+        Some(user)
+    );
+    assert!(oauth.disconnect(user, apps[0].id).await.unwrap());
+    assert_eq!(
+        oauth.authenticate(&refreshed.access_token).await.unwrap(),
+        None
+    );
+    assert!(oauth.connected_apps(user).await.unwrap().is_empty());
+    assert!(!oauth.disconnect(user, apps[0].id).await.unwrap());
+    assert_eq!(
+        oauth.authenticate(&other_token).await.unwrap(),
+        Some(someone_else)
+    );
+
+    offset.store(31 * 24 * 60 * 60, Ordering::SeqCst);
+    assert!(oauth.connected_apps(someone_else).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn clients_revoke_their_own_tokens() {
+    let oauth = oauth();
+    let user = Uuid::new_v4();
+    let (client_id, code) = approved_code(&oauth, user).await;
+    let tokens = oauth
+        .exchange(code_exchange(&client_id, &code))
+        .await
+        .unwrap();
+    let (other_id, other_code) = approved_code(&oauth, user).await;
+    let other = oauth
+        .exchange(code_exchange(&other_id, &other_code))
+        .await
+        .unwrap();
+
+    oauth
+        .revoke(revocation(&client_id, &other.access_token))
+        .await
+        .unwrap();
+    assert_eq!(
+        oauth.authenticate(&other.access_token).await.unwrap(),
+        Some(user)
+    );
+    oauth
+        .revoke(revocation(&client_id, "pm_at_unknown"))
+        .await
+        .unwrap();
+
+    oauth
+        .revoke(revocation(&client_id, &tokens.refresh_token))
+        .await
+        .unwrap();
+    assert_eq!(
+        oauth.authenticate(&tokens.access_token).await.unwrap(),
+        None
+    );
+
+    oauth
+        .revoke(revocation(&other_id, &other.access_token))
+        .await
+        .unwrap();
+    assert_eq!(oauth.authenticate(&other.access_token).await.unwrap(), None);
+    let refresh = oauth
+        .exchange(refresh_request(&other_id, &other.refresh_token))
+        .await
+        .unwrap_err();
+    assert_eq!(refresh.code, OAuthErrorCode::InvalidGrant);
+
+    let mut missing = revocation(&client_id, "");
+    missing.token = None;
+    assert_eq!(
+        oauth.revoke(missing).await.unwrap_err().code,
+        OAuthErrorCode::InvalidRequest
+    );
+    assert_eq!(
+        oauth
+            .revoke(revocation("pmc_unknown", &other.access_token))
+            .await
+            .unwrap_err()
+            .code,
+        OAuthErrorCode::InvalidClient
+    );
+}
+
+#[tokio::test]
+async fn cleanup_forgets_clients_that_never_completed_a_flow() {
+    let (oauth, offset) = clocked();
+    let user = Uuid::new_v4();
+    let abandoned = oauth
+        .register(registration(&[CLAUDE_CALLBACK]))
+        .await
+        .unwrap();
+    let (pending, _) = approved_code(&oauth, user).await;
+    let (connected, code) = approved_code(&oauth, user).await;
+    oauth
+        .exchange(code_exchange(&connected, &code))
+        .await
+        .unwrap();
+
+    oauth.sweep().await.unwrap();
+    assert!(oauth
+        .review(&authorization(&abandoned.client_id, CLAUDE_CALLBACK))
+        .await
+        .is_ok());
+
+    offset.store(2 * 24 * 60 * 60, Ordering::SeqCst);
+    oauth.sweep().await.unwrap();
+    for client_id in [&abandoned.client_id, &pending] {
+        assert!(oauth
+            .review(&authorization(client_id, CLAUDE_CALLBACK))
+            .await
+            .is_err());
+    }
+    assert!(oauth
+        .review(&authorization(&connected, CLAUDE_CALLBACK))
+        .await
+        .is_ok());
 }
 
 #[tokio::test]
@@ -352,12 +548,7 @@ async fn refresh_tokens_rotate_and_cannot_be_replayed() {
         .await
         .unwrap();
 
-    let refresh = |token: &str| TokenRequest {
-        grant_type: Some("refresh_token".into()),
-        refresh_token: Some(token.into()),
-        client_id: Some(client_id.clone()),
-        ..TokenRequest::default()
-    };
+    let refresh = |token: &str| refresh_request(&client_id, token);
     let second = oauth.exchange(refresh(&first.refresh_token)).await.unwrap();
     assert_eq!(
         oauth.authenticate(&second.access_token).await.unwrap(),
@@ -386,12 +577,7 @@ async fn refresh_tokens_rotate_and_cannot_be_replayed() {
 
 #[tokio::test]
 async fn expired_access_tokens_and_codes_are_rejected() {
-    let offset = Arc::new(AtomicI64::new(0));
-    let clock_offset = offset.clone();
-    let oauth =
-        OAuth::new(MemoryOAuthRepository::default(), ORIGIN).with_clock(Arc::new(move || {
-            Utc::now() + Duration::seconds(clock_offset.load(Ordering::SeqCst))
-        }));
+    let (oauth, offset) = clocked();
     let user = Uuid::new_v4();
 
     let (client_id, code) = approved_code(&oauth, user).await;

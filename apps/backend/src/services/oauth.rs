@@ -6,7 +6,7 @@
 //! Tokens are opaque random strings; only their SHA-256 hashes are stored, so a
 //! database leak does not leak usable credentials, and deleting a grant revokes it.
 
-use std::{ops::RangeInclusive, sync::Arc};
+use std::{ops::RangeInclusive, sync::Arc, time::Duration as Interval};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Duration, Utc};
@@ -17,8 +17,10 @@ use uuid::Uuid;
 
 use crate::{
     error::{AppError, AppResult},
-    models::{OAuthAuthorizationRequest, OAuthConsent},
-    repositories::oauth::{AuthorizationCode, Grant, OAuthClient, OAuthRepository},
+    models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
+    repositories::oauth::{
+        AuthorizationCode, CodeClaim, Grant, OAuthClient, OAuthRepository, Staleness,
+    },
     services::notifications::hash_token,
 };
 
@@ -30,6 +32,9 @@ pub const GRANT_TYPES: [&str; 2] = ["authorization_code", "refresh_token"];
 const CODE_TTL: Duration = Duration::minutes(5);
 const ACCESS_TOKEN_TTL: Duration = Duration::hours(1);
 const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
+/// How long a registered client may take to complete its first authorization.
+const UNAUTHORIZED_CLIENT_TTL: Duration = Duration::days(1);
+const CLEANUP_INTERVAL: Interval = Interval::from_secs(60 * 60);
 
 const MAX_REDIRECT_URIS: usize = 10;
 const MAX_URI_LENGTH: usize = 2000;
@@ -81,6 +86,16 @@ pub struct TokenRequest {
     pub client_secret: Option<String>,
     pub resource: Option<String>,
     pub scope: Option<String>,
+}
+
+/// Form body of an RFC 7009 revocation request. Client credentials may come from HTTP Basic auth.
+#[derive(Debug, Default, Deserialize)]
+pub struct RevocationRequest {
+    pub token: Option<String>,
+    /// Accepted but not needed: both token types are looked up.
+    pub token_type_hint: Option<String>,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -249,6 +264,7 @@ impl OAuth {
             redirect_uris,
             auth_method,
             secret_hash: client_secret.as_deref().map(hash_token),
+            created_at: (self.clock)(),
         };
         self.repository
             .insert_client(&client)
@@ -258,7 +274,7 @@ impl OAuth {
             client_secret_expires_at: client_secret.as_ref().map(|_| 0),
             client_secret,
             client_id: client.id,
-            client_id_issued_at: (self.clock)().timestamp(),
+            client_id_issued_at: client.created_at.timestamp(),
             client_name: client.name,
             redirect_uris: client.redirect_uris,
             token_endpoint_auth_method: client.auth_method,
@@ -321,24 +337,12 @@ impl OAuth {
     }
 
     pub async fn exchange(&self, request: TokenRequest) -> Result<TokenResponse, OAuthError> {
-        let client_id = request.client_id.as_deref().ok_or_else(|| {
-            OAuthError::new(OAuthErrorCode::InvalidClient, "client_id is required")
-        })?;
         let client = self
-            .repository
-            .client(client_id)
-            .await
-            .map_err(OAuthError::server_error)?
-            .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidClient, "unknown client"))?;
-        if let Some(secret_hash) = &client.secret_hash {
-            let presented = request.client_secret.as_deref().map(hash_token);
-            if presented.as_ref() != Some(secret_hash) {
-                return Err(OAuthError::new(
-                    OAuthErrorCode::InvalidClient,
-                    "client authentication failed",
-                ));
-            }
-        }
+            .authenticate_client(
+                request.client_id.as_deref(),
+                request.client_secret.as_deref(),
+            )
+            .await?;
         if let Some(resource) = request.resource.as_deref() {
             if !self.is_resource(resource) {
                 return Err(OAuthError::new(
@@ -355,6 +359,65 @@ impl OAuth {
                 "use authorization_code or refresh_token",
             )),
         }
+    }
+
+    /// RFC 7009 token revocation. Revoking either token of a grant revokes the whole grant.
+    /// Unknown tokens and tokens issued to other clients succeed without effect (§2.2).
+    pub async fn revoke(&self, request: RevocationRequest) -> Result<(), OAuthError> {
+        let client = self
+            .authenticate_client(
+                request.client_id.as_deref(),
+                request.client_secret.as_deref(),
+            )
+            .await?;
+        let token = request
+            .token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidRequest, "token is required"))?;
+        self.repository
+            .delete_client_grant_by_token(&client.id, &hash_token(token))
+            .await
+            .map_err(OAuthError::server_error)?;
+        Ok(())
+    }
+
+    /// The MCP clients the user authorized whose access has not expired.
+    pub async fn connected_apps(&self, user_id: Uuid) -> AppResult<Vec<ConnectedApp>> {
+        self.repository
+            .connected_apps(user_id, (self.clock)())
+            .await
+    }
+
+    /// Revokes one of the user's connected apps; false when the user has no such grant.
+    pub async fn disconnect(&self, user_id: Uuid, grant_id: Uuid) -> AppResult<bool> {
+        self.repository.delete_user_grant(user_id, grant_id).await
+    }
+
+    /// Deletes expired grants and codes, and clients that never completed an authorization.
+    /// Used codes are kept while their grant lives so a replayed code can still revoke it.
+    pub async fn sweep(&self) -> AppResult<()> {
+        let now = (self.clock)();
+        self.repository
+            .delete_stale(Staleness {
+                now,
+                abandoned_before: now - UNAUTHORIZED_CLIENT_TTL,
+            })
+            .await
+    }
+
+    /// Runs `sweep` every hour in the background.
+    pub fn spawn_cleanup(self) {
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(error) = self.sweep().await {
+                    tracing::error!("oauth cleanup failed: {error}");
+                }
+            }
+        });
     }
 
     /// Returns the user an MCP access token belongs to, if it is valid for this server.
@@ -378,12 +441,21 @@ impl OAuth {
             .code
             .as_deref()
             .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidRequest, "code is required"))?;
-        let stored = self
+        let grant_id = Uuid::new_v4();
+        let claim = self
             .repository
-            .take_code(&hash_token(code))
+            .claim_code(&hash_token(code), grant_id)
             .await
-            .map_err(OAuthError::server_error)?
-            .ok_or_else(|| OAuthError::invalid_grant("unknown or already used code"))?;
+            .map_err(OAuthError::server_error)?;
+        let stored = match claim {
+            CodeClaim::Claimed(stored) => stored,
+            CodeClaim::Reused {
+                grant_id: Some(issued),
+            } => return Err(self.reject_reused_code(issued).await),
+            CodeClaim::Reused { grant_id: None } | CodeClaim::Unknown => {
+                return Err(OAuthError::invalid_grant("unknown or already used code"))
+            }
+        };
         if stored.expires_at <= (self.clock)() {
             return Err(OAuthError::invalid_grant("the code expired"));
         }
@@ -405,8 +477,7 @@ impl OAuth {
         {
             return Err(OAuthError::invalid_grant("PKCE verification failed"));
         }
-        let (grant, response) =
-            self.new_tokens(Uuid::new_v4(), client, stored.user_id, &stored.scope);
+        let (grant, response) = self.new_tokens(grant_id, client, stored.user_id, &stored.scope);
         self.repository
             .insert_grant(&grant)
             .await
@@ -439,6 +510,8 @@ impl OAuth {
         let (mut grant, response) =
             self.new_tokens(current.id, client, current.user_id, &current.scope);
         grant.previous_refresh_token_hash = Some(presented_hash.clone());
+        grant.refreshed_at = Some(grant.created_at);
+        grant.created_at = current.created_at;
         let rotated = self
             .repository
             .rotate_grant(&presented_hash, &grant)
@@ -468,6 +541,43 @@ impl OAuth {
         }
     }
 
+    /// A code redeemed twice may have been intercepted, so the tokens issued from it
+    /// are revoked (OAuth 2.1 §4.1.3).
+    async fn reject_reused_code(&self, grant_id: Uuid) -> OAuthError {
+        match self.repository.delete_grant(grant_id).await {
+            Ok(true) => OAuthError::invalid_grant(
+                "the code was already used; the authorization was revoked",
+            ),
+            Ok(false) => OAuthError::invalid_grant("unknown or already used code"),
+            Err(error) => OAuthError::server_error(error),
+        }
+    }
+
+    async fn authenticate_client(
+        &self,
+        client_id: Option<&str>,
+        client_secret: Option<&str>,
+    ) -> Result<OAuthClient, OAuthError> {
+        let client_id = client_id.ok_or_else(|| {
+            OAuthError::new(OAuthErrorCode::InvalidClient, "client_id is required")
+        })?;
+        let client = self
+            .repository
+            .client(client_id)
+            .await
+            .map_err(OAuthError::server_error)?
+            .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidClient, "unknown client"))?;
+        if let Some(secret_hash) = &client.secret_hash {
+            if client_secret.map(hash_token).as_ref() != Some(secret_hash) {
+                return Err(OAuthError::new(
+                    OAuthErrorCode::InvalidClient,
+                    "client authentication failed",
+                ));
+            }
+        }
+        Ok(client)
+    }
+
     fn new_tokens(
         &self,
         id: Uuid,
@@ -489,6 +599,8 @@ impl OAuth {
             refresh_token_hash: hash_token(&refresh_token),
             refresh_expires_at: now + REFRESH_TOKEN_TTL,
             previous_refresh_token_hash: None,
+            created_at: now,
+            refreshed_at: None,
         };
         let response = TokenResponse {
             access_token,

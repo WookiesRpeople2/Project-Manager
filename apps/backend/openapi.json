@@ -488,6 +488,78 @@
         ]
       }
     },
+    "/api/oauth/connections": {
+      "get": {
+        "tags": [
+          "oauth"
+        ],
+        "operationId": "list_connected_apps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConnectedApp"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/oauth/connections/{connection_id}": {
+      "delete": {
+        "tags": [
+          "oauth"
+        ],
+        "operationId": "revoke_connected_app",
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/oauth/consent": {
       "get": {
         "tags": [
@@ -4384,6 +4456,36 @@
           },
           "source": {
             "$ref": "#/components/schemas/RepoKind"
+          }
+        }
+      },
+      "ConnectedApp": {
+        "type": "object",
+        "description": "An MCP client the user authorized; revoking it ends the client's access.",
+        "required": [
+          "id",
+          "client_name",
+          "connected_at",
+          "last_refreshed_at"
+        ],
+        "properties": {
+          "client_name": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_refreshed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
