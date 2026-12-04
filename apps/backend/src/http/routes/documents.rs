@@ -431,7 +431,6 @@ fn attachment_id_from_url(url: &str) -> Option<Uuid> {
 }
 
 fn normalize_task_lists(markdown: &str) -> String {
-    // Convert bare `[ ]` / `[x]` lines (and list-prefixed ones) into GFM task items.
     let re =
         regex::Regex::new(r"(?m)^(\s*)(?:[-*+]\s+)?\[([ xX])\](\s+)(.*)$").expect("task regex");
     re.replace_all(markdown, |caps: &regex::Captures| {

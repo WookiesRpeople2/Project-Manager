@@ -98,7 +98,6 @@ impl FromRequestParts<AppState> for AuthUser {
 }
 
 fn urlencoding_decode(s: &str) -> String {
-    // percent-decode common JWT-safe chars; fall back to raw
     match percent_decode(s) {
         Some(v) => v,
         None => s.to_string(),

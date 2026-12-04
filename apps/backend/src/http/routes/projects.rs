@@ -29,7 +29,6 @@ use crate::{
     http::Json,
 };
 
-/// The project's members with their accounts, by name (by role first when `by_role`).
 async fn members_of(
     db: &impl ConnectionTrait,
     project_id: Uuid,

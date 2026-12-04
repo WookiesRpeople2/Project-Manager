@@ -1,8 +1,3 @@
-//! SeaORM entities, one per table, generated with `sea-orm-cli generate entity` from the
-//! migrated schema. Text columns holding a fixed vocabulary use the enums in
-//! [`vocabulary`](crate::http::vocabulary), and `tasks.spec` decodes to
-//! [`TaskSpec`](crate::http::models::TaskSpec).
-
 pub mod prelude;
 
 pub mod board_columns;
@@ -35,13 +30,10 @@ use sea_orm::{
     Value,
 };
 
-/// `Set` for a field the request provides, `NotSet` for one it leaves alone.
 pub fn set_some<V: Into<Value>>(value: Option<V>) -> ActiveValue<V> {
     value.map_or(ActiveValue::NotSet, ActiveValue::Set)
 }
 
-/// Writes the fields `changes` sets to the row matching `filter` and returns the row,
-/// or `None` when no row matches. With no field set it only reads the row.
 pub async fn update_where<A>(
     db: &impl ConnectionTrait,
     changes: A,

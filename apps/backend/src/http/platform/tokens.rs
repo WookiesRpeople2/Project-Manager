@@ -1,14 +1,10 @@
-//! Random one-time tokens and the hashes stored in their place.
-
 use chrono::{Duration, Utc};
 
-/// A new email verification token, its hash, and when it expires.
 pub fn new_verify_token() -> (String, String, chrono::DateTime<Utc>) {
     let (raw, hash) = new_token();
     (raw, hash, Utc::now() + Duration::hours(48))
 }
 
-/// A random token to hand out and the hash to store in its place.
 pub fn new_token() -> (String, String) {
     use rand::RngCore;
     let mut bytes = [0u8; 32];

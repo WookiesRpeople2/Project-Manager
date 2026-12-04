@@ -1,9 +1,3 @@
-//! Model Context Protocol endpoint (Streamable HTTP, JSON responses only).
-//!
-//! MCP clients authenticate with an OAuth access token issued for this endpoint
-//! (see `crate::mcp::oauth`) and get the same project-membership checks as the REST API,
-//! because every tool calls the services the REST handlers use.
-
 mod auth;
 pub mod oauth;
 
@@ -34,7 +28,6 @@ use crate::mcp::oauth::service::{OAuth, MCP_PATH};
 
 use self::auth::McpUser;
 
-/// The services MCP tools call; the same ones the REST API uses.
 #[derive(Clone)]
 pub struct McpState {
     pub oauth: OAuth,
@@ -50,7 +43,6 @@ pub fn router(state: McpState) -> Router {
         .with_state(state)
 }
 
-/// Newest first; the first entry is offered when the client asks for an unknown version.
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const INSTRUCTIONS: &str = "Manage Project Manager boards over MCP. Prefer list_* tools before \

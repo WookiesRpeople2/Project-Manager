@@ -14,7 +14,7 @@ use project_manager::{
     http::{
         events::ProjectEvents,
         migration,
-        platform::{files::ObjectStore, secret_box::SecretBox},
+        platform::{env, files::ObjectStore, secret_box::SecretBox},
         services::{
             alert_settings::AlertSettings, features::Features, projects::Projects,
             sprints::Sprints, tasks::Tasks,
@@ -36,37 +36,27 @@ async fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let database_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://pm:pm@localhost:5432/project_manager".into());
-    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".into());
-    let bind = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let origin =
-        std::env::var("FRONTEND_ORIGIN").unwrap_or_else(|_| "http://localhost:5173".into());
-    let github_client_id = std::env::var("GITHUB_CLIENT_ID")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
-    let github_client_secret = std::env::var("GITHUB_CLIENT_SECRET")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
-    let github_callback_url = std::env::var("GITHUB_CALLBACK_URL")
-        .unwrap_or_else(|_| format!("{}/api/auth/github/callback", origin.trim_end_matches('/')));
-    let github_token = std::env::var("GITHUB_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
+    let database_url = env::or("DATABASE_URL", || {
+        "postgres://pm:pm@localhost:5432/project_manager".into()
+    });
+    let jwt_secret = env::or("JWT_SECRET", || "dev-secret-change-me".into());
+    let bind = env::or("BIND_ADDR", || "0.0.0.0:8080".into());
+    let origin = env::or("FRONTEND_ORIGIN", || "http://localhost:5173".into());
+    let github_client_id = env::optional("GITHUB_CLIENT_ID");
+    let github_client_secret = env::optional("GITHUB_CLIENT_SECRET");
+    let github_callback_url = env::or("GITHUB_CALLBACK_URL", || {
+        format!("{}/api/auth/github/callback", origin.trim_end_matches('/'))
+    });
+    let github_token = env::optional("GITHUB_TOKEN");
     let email = EmailClient::from_env();
     if email.is_none() {
         tracing::warn!("RESEND_API_KEY not set; outbound email is disabled");
     }
     let discord = DiscordBot::from_env();
-    let discord_client_secret = std::env::var("DISCORD_CLIENT_SECRET")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let discord_callback_url = std::env::var("DISCORD_CALLBACK_URL")
-        .unwrap_or_else(|_| format!("{}/api/auth/discord/callback", origin.trim_end_matches('/')));
+    let discord_client_secret = env::optional("DISCORD_CLIENT_SECRET");
+    let discord_callback_url = env::or("DISCORD_CALLBACK_URL", || {
+        format!("{}/api/auth/discord/callback", origin.trim_end_matches('/'))
+    });
     let integrations_secrets = SecretBox::from_env();
     if discord.is_none() {
         tracing::warn!(

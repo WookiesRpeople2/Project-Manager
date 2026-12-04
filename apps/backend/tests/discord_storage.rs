@@ -1,7 +1,3 @@
-//! The storage behind the Discord alerts, the Discord destinations and the HTTP
-//! alert settings, run against the real schema. Needs Postgres:
-//! `DATABASE_URL=… cargo test -- --ignored`.
-
 mod support;
 
 use chrono::{Duration, Utc};

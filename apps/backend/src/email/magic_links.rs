@@ -1,5 +1,3 @@
-//! Signing in with a one-time link emailed to the account's address.
-
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{
     sea_query::{Expr, ExprTrait, Func},
@@ -20,7 +18,6 @@ use crate::http::{
 pub const LIFETIME_MINUTES: i64 = 15;
 const RESEND_COOLDOWN_SECONDS: i64 = 60;
 
-/// Returns the message to deliver, or nothing for an unknown or recently mailed address.
 pub async fn issue(
     db: &impl ConnectionTrait,
     frontend_origin: &str,
@@ -66,7 +63,6 @@ pub async fn issue(
     }))
 }
 
-/// Delivers in the background so the response time does not reveal whether the account exists.
 pub fn deliver_later(client: EmailClient, message: OutboundEmail) {
     tokio::spawn(async move {
         if let Err(error) = client.send(&message).await {
@@ -75,9 +71,6 @@ pub fn deliver_later(client: EmailClient, message: OutboundEmail) {
     });
 }
 
-/// Spends the link. It proves ownership of the address, so it also verifies the
-/// account; a password chosen before that proof may belong to someone else, so it
-/// is discarded.
 pub async fn consume(db: &impl ConnectionTrait, raw_token: &str) -> AppResult<User> {
     let consumed = users::Entity::update_many()
         .col_expr(

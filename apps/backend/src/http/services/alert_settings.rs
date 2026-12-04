@@ -1,5 +1,3 @@
-//! Stalled-task alert settings: only project owners may change them.
-
 use std::sync::Arc;
 
 use sea_orm::{
@@ -15,8 +13,6 @@ use crate::http::{
     vocabulary::MemberRole,
 };
 
-/// What the alert settings service needs from storage. The database implements it;
-/// tests swap in fakes.
 #[async_trait::async_trait]
 pub trait AlertSettingsRepository: Send + Sync {
     async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>>;

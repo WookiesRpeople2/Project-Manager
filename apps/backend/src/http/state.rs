@@ -36,7 +36,6 @@ pub struct AppState {
     pub github_client_id: Option<String>,
     pub github_client_secret: Option<String>,
     pub github_callback_url: String,
-    /// Optional bot/PAT fallback when the user has not connected GitHub OAuth.
     pub github_token: Option<String>,
     pub email: Option<EmailClient>,
     pub discord: Option<DiscordBot>,
@@ -55,47 +54,24 @@ pub struct AppState {
 
 impl AppState {
     pub fn github_oauth_configured(&self) -> bool {
-        self.github_client_id
-            .as_ref()
-            .is_some_and(|s| !s.is_empty())
-            && self
-                .github_client_secret
-                .as_ref()
-                .is_some_and(|s| !s.is_empty())
+        self.github_client_id.is_some() && self.github_client_secret.is_some()
     }
 
     pub fn github_oauth_creds(&self) -> Result<(String, String), AppError> {
-        let id = self
-            .github_client_id
-            .as_ref()
-            .filter(|s| !s.is_empty())
-            .cloned()
+        self.github_client_id
+            .clone()
+            .zip(self.github_client_secret.clone())
             .ok_or_else(|| {
                 AppError::BadRequest(
                     "GitHub OAuth is not configured (set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET)"
                         .into(),
                 )
-            })?;
-        let secret = self
-            .github_client_secret
-            .as_ref()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .ok_or_else(|| {
-                AppError::BadRequest(
-                    "GitHub OAuth is not configured (set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET)"
-                        .into(),
-                )
-            })?;
-        Ok((id, secret))
+            })
     }
 
     pub fn discord_configured(&self) -> bool {
         self.discord.is_some()
-            && self
-                .discord_client_secret
-                .as_ref()
-                .is_some_and(|secret| !secret.is_empty())
+            && self.discord_client_secret.is_some()
             && self.integrations_secrets.is_some()
     }
 
@@ -105,16 +81,11 @@ impl AppState {
                 "Discord bot is not configured (set DISCORD_BOT_TOKEN / DISCORD_CLIENT_ID)".into(),
             )
         })?;
-        let secret = self
-            .discord_client_secret
-            .as_ref()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .ok_or_else(|| {
-                AppError::BadRequest(
-                    "Discord OAuth is not configured (set DISCORD_CLIENT_SECRET)".into(),
-                )
-            })?;
+        let secret = self.discord_client_secret.clone().ok_or_else(|| {
+            AppError::BadRequest(
+                "Discord OAuth is not configured (set DISCORD_CLIENT_SECRET)".into(),
+            )
+        })?;
         Ok((bot.client_id.clone(), secret))
     }
 

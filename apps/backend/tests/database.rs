@@ -1,6 +1,3 @@
-//! The SeaORM queries behind the services, run against the migrated schema.
-//! Needs Postgres: `DATABASE_URL=… cargo test --workspace -- --ignored`.
-
 mod support;
 
 use chrono::{Duration, SubsecRound, Utc};
@@ -270,7 +267,6 @@ async fn oauth_clients_codes_and_grants_round_trip() {
     let db = database().await;
     let owner = user(&db, "Owner").await;
     let oauth = &db;
-    // Postgres keeps microseconds.
     let now = Utc::now().trunc_subsecs(6);
     let client = OAuthClient {
         id: Uuid::new_v4().to_string(),
@@ -461,7 +457,6 @@ async fn migrating_adopts_the_legacy_ledger_without_rerunning_migrations() {
     url.set_path(&name);
     let legacy = Database::connect(url.as_str()).await.unwrap();
 
-    // A database the old runner migrated up to 001: the ledger, the base schema, one row.
     legacy
         .execute_unprepared(include_str!("../migrations/015_schema_migrations.sql"))
         .await

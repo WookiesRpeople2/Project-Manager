@@ -1,6 +1,3 @@
-//! An in-memory OAuth store and PKCE fixtures for tests, in this crate and in the
-//! integration tests (through the `testing` feature).
-
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
@@ -22,14 +19,11 @@ struct Tables {
     codes: Vec<AuthorizationCode>,
     grants: Vec<Grant>,
     authorized_clients: HashSet<String>,
-    /// Used codes and the grant each one issued.
     used_codes: HashMap<String, Uuid>,
     revoked_codes: HashSet<String>,
-    /// Simulates a replay of the code landing between claiming it and storing its grant.
     replay_before_grant: bool,
 }
 
-/// In-memory stand-in for the Postgres OAuth tables.
 #[derive(Clone, Default)]
 pub struct MemoryOAuthRepository(Arc<Mutex<Tables>>);
 
@@ -243,7 +237,6 @@ impl MemoryOAuthRepository {
 }
 
 impl MemoryOAuthRepository {
-    /// A repository where every code is replayed while its first redemption is in flight.
     pub fn replaying_before_grant() -> Self {
         let repository = Self::default();
         repository.0.lock().unwrap().replay_before_grant = true;

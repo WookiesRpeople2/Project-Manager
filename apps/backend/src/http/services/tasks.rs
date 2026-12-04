@@ -19,8 +19,6 @@ use crate::http::{
     vocabulary::{MemberRole, SprintStatus, TaskPriority},
 };
 
-/// Task storage for the task service, shared by the board and Discord commands.
-/// The database implements it; tests swap in fakes.
 #[async_trait::async_trait]
 pub trait TaskRepository: Send + Sync {
     async fn member_role(&self, project: Uuid, user: Uuid) -> AppResult<Option<MemberRole>>;
@@ -40,17 +38,12 @@ pub trait TaskRepository: Send + Sync {
         position: Option<f64>,
     ) -> AppResult<Task>;
     async fn delete(&self, project_id: Uuid, task_id: Uuid) -> AppResult<()>;
-    /// The user's projects whose name contains `query`, for autocomplete.
     async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
-    /// The project's columns whose name contains `query`, for autocomplete.
     async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
-    /// The project's tasks whose title contains `query` or whose number starts with it.
     async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>>;
     async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid>;
     async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>>;
     async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid>;
-    /// Up to two columns matching `name` (case-insensitively, or by id), exact matches first,
-    /// each paired with whether its name matches exactly.
     async fn columns_named(&self, project_id: Uuid, name: &str) -> AppResult<Vec<(Uuid, bool)>>;
 }
 
@@ -413,7 +406,6 @@ impl TaskRepository for DatabaseConnection {
     }
 }
 
-/// Fills in each task's feature ids, oldest feature first.
 pub async fn attach_feature_ids(db: &impl ConnectionTrait, tasks: &mut [Task]) -> AppResult<()> {
     if tasks.is_empty() {
         return Ok(());
@@ -440,8 +432,6 @@ pub async fn attach_feature_ids(db: &impl ConnectionTrait, tasks: &mut [Task]) -
     Ok(())
 }
 
-/// `strpos(lower(column), lower(query)) > 0`: a case-insensitive substring match that
-/// treats `%` and `_` in the query literally.
 fn contains(column: Expr, query: &str) -> Expr {
     Expr::cust_with_exprs(
         "strpos(lower($1), lower($2)) > 0",

@@ -1,6 +1,3 @@
-//! The emails the app sends, each rendered from an HTML and a text template in
-//! `apps/backend/templates/email`.
-
 use askama::Template;
 
 use crate::http::error::{AppError, AppResult};

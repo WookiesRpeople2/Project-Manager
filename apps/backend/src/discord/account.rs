@@ -14,7 +14,6 @@ const AUTHORIZE_URL: &str = "https://discord.com/api/oauth2/authorize";
 const TOKEN_URL: &str = "https://discord.com/api/oauth2/token";
 const USER_URL: &str = "https://discord.com/api/v10/users/@me";
 
-/// The OAuth app the user authorizes.
 pub struct OAuthApp<'a> {
     pub client_id: &'a str,
     pub client_secret: &'a str,
@@ -35,13 +34,11 @@ struct DiscordUser {
     global_name: Option<String>,
 }
 
-/// The linked Discord account's id and display name.
 pub struct LinkedAccount {
     pub discord_id: Option<String>,
     pub username: Option<String>,
 }
 
-/// Where to send the user to authorize the app; Discord echoes `state` back.
 pub fn authorize_url(client_id: &str, callback_url: &str, state: &str) -> AppResult<String> {
     let mut url =
         reqwest::Url::parse(AUTHORIZE_URL).map_err(|e| AppError::Internal(e.to_string()))?;
@@ -55,7 +52,6 @@ pub fn authorize_url(client_id: &str, callback_url: &str, state: &str) -> AppRes
     Ok(url.to_string())
 }
 
-/// Exchanges the callback's code for a token and links the Discord account to `user_id`.
 pub async fn connect(
     db: &impl ConnectionTrait,
     app: OAuthApp<'_>,
@@ -127,12 +123,10 @@ pub async fn connect(
     .await
 }
 
-/// Unlinks the user's Discord account.
 pub async fn disconnect(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<()> {
     set_link(db, user_id, None, None, None).await
 }
 
-/// The user's linked Discord account; both fields are `None` when none is linked.
 pub async fn linked(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<LinkedAccount> {
     let row: Option<(Option<String>, Option<String>)> = users::Entity::find_by_id(user_id)
         .select_only()
@@ -147,8 +141,6 @@ pub async fn linked(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<Linke
     })
 }
 
-/// The user's decrypted Discord OAuth token, if they linked an account. Decrypting
-/// it needs `secrets`.
 pub async fn user_token(
     db: &impl ConnectionTrait,
     secrets: Option<&SecretBox>,

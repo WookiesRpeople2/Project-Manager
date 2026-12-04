@@ -1,5 +1,3 @@
-//! Sprint reminders and stalled-task alerts, emailed to verified project members.
-
 use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
@@ -15,7 +13,6 @@ use crate::http::{
     },
 };
 
-/// A sprint ending tomorrow, paired with one verified member to remind.
 #[derive(Debug, FromQueryResult)]
 pub struct EmailSprintReminder {
     #[sea_orm(nested)]
@@ -25,7 +22,6 @@ pub struct EmailSprintReminder {
     pub name: String,
 }
 
-/// A stalled task, paired with one verified member (other than its assignee) to alert.
 #[derive(Debug, FromQueryResult)]
 pub struct EmailStalledTask {
     #[sea_orm(nested)]
@@ -189,7 +185,6 @@ impl EmailChannel {
     }
 }
 
-/// Sends due email reminders and alerts every [`POLL_INTERVAL`].
 pub fn spawn(db: DatabaseConnection, email: EmailChannel) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(POLL_INTERVAL);

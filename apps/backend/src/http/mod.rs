@@ -1,5 +1,3 @@
-//! The REST API and the core domain every integration builds on.
-
 pub mod auth;
 pub mod entities;
 pub mod error;
@@ -243,8 +241,6 @@ impl IntoResponses for Redirect {
     }
 }
 
-/// An [`AppError`] on its way out as an HTTP response. `?` converts any error that
-/// converts into `AppError`, so handlers return [`ApiResult`] and propagate service errors.
 #[derive(Debug)]
 pub struct ApiError(pub AppError);
 

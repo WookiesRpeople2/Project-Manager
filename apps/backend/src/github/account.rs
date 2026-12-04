@@ -32,7 +32,6 @@ struct GithubUser {
     login: String,
 }
 
-/// Where to send the user to authorize the app; GitHub echoes `state` back.
 pub fn authorize_url(client_id: &str, callback_url: &str, state: &str) -> AppResult<String> {
     let mut url =
         reqwest::Url::parse(AUTHORIZE_URL).map_err(|e| AppError::Internal(e.to_string()))?;
@@ -44,7 +43,6 @@ pub fn authorize_url(client_id: &str, callback_url: &str, state: &str) -> AppRes
     Ok(url.to_string())
 }
 
-/// Exchanges the callback's code for a token and links the GitHub account to `user_id`.
 pub async fn connect(
     db: &impl ConnectionTrait,
     app: OAuthApp<'_>,
@@ -112,12 +110,10 @@ pub async fn connect(
     .await
 }
 
-/// Unlinks the user's GitHub account.
 pub async fn disconnect(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<()> {
     set_link(db, user_id, None, None, None).await
 }
 
-/// The user's linked GitHub login, if any.
 pub async fn login(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<Option<String>> {
     let login: Option<Option<String>> = users::Entity::find_by_id(user_id)
         .select_only()
@@ -128,7 +124,6 @@ pub async fn login(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<Option
     Ok(login.flatten().filter(|login| !login.is_empty()))
 }
 
-/// The user's GitHub OAuth token, if they linked an account.
 pub async fn user_token(db: &impl ConnectionTrait, user_id: Uuid) -> AppResult<Option<String>> {
     let token: Option<Option<String>> = users::Entity::find_by_id(user_id)
         .select_only()

@@ -1,5 +1,3 @@
-//! The GitHub and local git repositories a project pulls commits from.
-
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, QueryFilter,
     QueryOrder, Set, TryIntoModel,
@@ -35,7 +33,6 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-/// The project's repositories, oldest first.
 pub async fn list(db: &impl ConnectionTrait, project_id: Uuid) -> AppResult<Vec<ProjectRepo>> {
     Ok(all(db, project_id)
         .await?
@@ -44,7 +41,6 @@ pub async fn list(db: &impl ConnectionTrait, project_id: Uuid) -> AppResult<Vec<
         .collect())
 }
 
-/// The project's repositories with their tokens, oldest first.
 pub(crate) async fn all(
     db: &impl ConnectionTrait,
     project_id: Uuid,
@@ -94,7 +90,6 @@ pub async fn create(
     Ok(repo.into())
 }
 
-/// Renames the repository and changes its source; the fields of the other kind stay put.
 pub async fn update(
     db: &impl ConnectionTrait,
     project_id: Uuid,

@@ -1,17 +1,9 @@
-//! Schema migrations, run with SeaORM's migrator. Each migration applies one SQL file
-//! from `migrations/`; applied versions are recorded in `seaql_migrations`.
-//!
-//! Databases created before the migrator recorded their versions in the
-//! `schema_migrations` table instead. [`run`] copies those versions across first, so
-//! a migration that already ran is never applied twice.
-
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, EntityTrait, Set, Statement};
 use sea_orm_migration::{
     async_trait::async_trait, seaql_migrations, MigrationName, MigrationTrait, MigratorTrait,
     SchemaManager,
 };
 
-/// One migration: a SQL file applied as a whole.
 struct SqlMigration {
     name: &'static str,
     sql: &'static str,
@@ -26,8 +18,6 @@ impl MigrationName for SqlMigration {
 #[async_trait]
 impl MigrationTrait for SqlMigration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // The base schema predates every ledger, so a database that already has it
-        // records the migration without running it.
         if self.name == "001_init" && manager.has_table("users").await? {
             return Ok(());
         }
@@ -80,20 +70,16 @@ impl MigratorTrait for Migrator {
             "023_oauth",
             "024_oauth_revocation",
             "025_magic_links",
-            // Re-applies the safe rewrite of 008 once on databases that recorded the
-            // older Todo→Reviewing version of 008 under the same name.
             "008_board_columns_no_todo_rename" from "008_board_columns",
         ]
     }
 }
 
-/// Applies every pending migration.
 pub async fn run(db: &DatabaseConnection) -> Result<(), DbErr> {
     migrate(db).await?;
     Migrator::up(db, None).await
 }
 
-/// Records the versions the old `schema_migrations` ledger lists as applied.
 async fn migrate(db: &DatabaseConnection) -> Result<(), DbErr> {
     if !SchemaManager::new(db)
         .has_table("schema_migrations")

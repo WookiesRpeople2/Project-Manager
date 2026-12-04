@@ -15,8 +15,6 @@ use crate::mcp::oauth::service::{OAuth, MCP_SCOPE};
 use super::McpState;
 use crate::http::ApiError;
 
-/// A user authenticated by an OAuth access token issued for the MCP endpoint.
-/// Login tokens are not accepted: MCP servers must only accept tokens issued for them.
 pub struct McpUser(pub Uuid);
 
 impl FromRequestParts<McpState> for McpUser {
@@ -46,8 +44,6 @@ impl FromRequestParts<McpState> for McpUser {
     }
 }
 
-/// 401 with the RFC 9728 `WWW-Authenticate` challenge MCP clients use to find the
-/// authorization server.
 fn challenge(oauth: &OAuth, invalid_token: Option<&str>) -> Response {
     let mut value = format!(
         "Bearer resource_metadata=\"{}\", scope=\"{MCP_SCOPE}\"",

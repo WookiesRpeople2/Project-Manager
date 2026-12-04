@@ -160,8 +160,6 @@ pub async fn delete_folder(
     Path((project_id, folder_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    // Documents in this folder become root (ON DELETE SET NULL).
-    // Child folders cascade.
     let res = folders::Entity::delete_many()
         .filter(folders::Column::Id.eq(folder_id))
         .filter(folders::Column::ProjectId.eq(project_id))

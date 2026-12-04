@@ -195,7 +195,6 @@ pub async fn resend_verification(
         .one(&state.db)
         .await?;
 
-    // Always succeed to avoid email enumeration.
     if let Some(row) = row.filter(|row| row.email_verified_at.is_none()) {
         let (raw_token, token_hash, expires_at) = new_verify_token();
         let (name, to) = (row.name.clone(), row.email.clone());
@@ -222,7 +221,6 @@ pub async fn request_magic_link(
     let Some(client) = &state.email else {
         return Err(email_not_configured().into());
     };
-    // Always succeed to avoid email enumeration.
     if let Some(message) =
         magic_links::issue(&state.db, &state.frontend_origin, &body.email).await?
     {

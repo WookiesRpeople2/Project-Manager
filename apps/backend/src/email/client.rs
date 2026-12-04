@@ -1,8 +1,9 @@
-//! Sends email through Resend.
-
 use serde::Serialize;
 
-use crate::http::error::{AppError, AppResult};
+use crate::http::{
+    error::{AppError, AppResult},
+    platform::env,
+};
 
 const RESEND_URL: &str = "https://api.resend.com/emails";
 
@@ -33,14 +34,8 @@ struct ResendPayload<'a> {
 
 impl EmailClient {
     pub fn from_env() -> Option<Self> {
-        let api_key = std::env::var("RESEND_API_KEY")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())?;
-        let from = std::env::var("RESEND_FROM")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
+        let api_key = env::optional("RESEND_API_KEY")?;
+        let from = env::optional("RESEND_FROM")
             .unwrap_or_else(|| "Project Manager <onboarding@resend.dev>".into());
         Some(Self {
             http: reqwest::Client::new(),

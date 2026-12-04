@@ -25,7 +25,6 @@ pub const JWT_SECRET: &str = "test";
 
 static MIGRATED: OnceCell<()> = OnceCell::const_new();
 
-/// The Postgres database `DATABASE_URL` names, migrated by the first test to ask.
 pub async fn database() -> DatabaseConnection {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
     let db = Database::connect(&url).await.unwrap();
@@ -35,7 +34,6 @@ pub async fn database() -> DatabaseConnection {
     db
 }
 
-/// Inserts a user with a unique email.
 pub async fn user(db: &DatabaseConnection, name: &str) -> Uuid {
     users::ActiveModel {
         email: Set(format!("{}@example.com", Uuid::new_v4())),
@@ -49,7 +47,6 @@ pub async fn user(db: &DatabaseConnection, name: &str) -> Uuid {
     .id
 }
 
-/// App state whose database and object store are never reached.
 pub fn offline_state(oauth: OAuth) -> AppState {
     let db = DatabaseConnection::default();
     AppState {
@@ -81,12 +78,10 @@ pub fn oauth() -> OAuth {
     OAuth::new(MemoryOAuthRepository::default(), ORIGIN)
 }
 
-/// Runs the whole OAuth flow through the service and returns an MCP access token.
 pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
     connect(oauth, user).await.1.access_token
 }
 
-/// Registers a public client, approves it for `user` and redeems the code.
 pub async fn connect(
     oauth: &OAuth,
     user: uuid::Uuid,
@@ -130,7 +125,6 @@ pub async fn connect(
     (client.client_id, tokens)
 }
 
-/// An object store client that is never reached: for tests of routes that do not touch files.
 pub fn offline_store() -> ObjectStore {
     let s3 = aws_sdk_s3::Config::builder()
         .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())

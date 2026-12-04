@@ -20,7 +20,6 @@ use crate::http::{
 
 const MAX_DESTINATIONS: usize = 25;
 
-/// A Discord id, which is all digits.
 pub fn snowflake(value: &str, field: &str) -> AppResult<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
@@ -58,7 +57,6 @@ fn validate(target: &DiscordTargetUpdate) -> AppResult<()> {
     }
 }
 
-/// A destination as the API shows it; without `secrets` its ids stay hidden.
 fn view(row: destinations::Model, secrets: Option<&SecretBox>) -> AppResult<DiscordTargetView> {
     let Some(secrets) = secrets else {
         return Ok(DiscordTargetView {
@@ -80,7 +78,6 @@ fn view(row: destinations::Model, secrets: Option<&SecretBox>) -> AppResult<Disc
     })
 }
 
-/// The project's destinations, oldest first.
 pub async fn list(
     db: &impl ConnectionTrait,
     secrets: Option<&SecretBox>,
@@ -97,7 +94,6 @@ pub async fn list(
         .collect()
 }
 
-/// Replaces all of the project's destinations with `targets`.
 pub async fn replace(
     db: &DatabaseConnection,
     secrets: &SecretBox,
@@ -156,7 +152,6 @@ pub async fn replace(
     Ok(())
 }
 
-/// The guilds both the user (through their OAuth token) and the bot are in.
 pub async fn shared_guilds(bot: &DiscordBot, user_token: &str) -> AppResult<Vec<DiscordGuild>> {
     let user_guilds = list_user_guilds(&reqwest::Client::new(), user_token).await?;
     let bot_guilds = bot.list_bot_guilds().await?;
@@ -168,7 +163,6 @@ pub async fn shared_guilds(bot: &DiscordBot, user_token: &str) -> AppResult<Vec<
         .collect())
 }
 
-/// The guild's text channels.
 pub async fn channels(bot: &DiscordBot, guild_id: &str) -> AppResult<Vec<DiscordChannelOption>> {
     snowflake(guild_id, "guild_id")?;
     Ok(bot
@@ -179,7 +173,6 @@ pub async fn channels(bot: &DiscordBot, guild_id: &str) -> AppResult<Vec<Discord
         .collect())
 }
 
-/// The guild's text channels and, when the bot may list them, its members to DM.
 pub async fn choices(bot: &DiscordBot, guild_id: &str) -> AppResult<Vec<DiscordDestination>> {
     snowflake(guild_id, "guild_id")?;
     let (channels, members) = tokio::join!(

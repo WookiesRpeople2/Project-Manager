@@ -14,7 +14,6 @@ use crate::http::{
     vocabulary::SprintStatus,
 };
 
-/// Sprints and their objectives, shared by the REST API and MCP.
 #[derive(Clone)]
 pub struct Sprints {
     db: DatabaseConnection,
@@ -33,7 +32,6 @@ impl Sprints {
         Ok(())
     }
 
-    /// Sprints of a project the user is a member of, active first.
     pub async fn list(&self, user: Uuid, project: Uuid) -> AppResult<Vec<SprintDetail>> {
         self.check_member(user, project).await?;
         let mut rows = sprints::Entity::find()
@@ -57,7 +55,6 @@ impl Sprints {
         Ok(out)
     }
 
-    /// Creates a sprint for a project member and broadcasts it.
     pub async fn create(
         &self,
         user: Uuid,
@@ -118,7 +115,6 @@ impl Sprints {
         Ok(detail)
     }
 
-    /// Adds an objective to a sprint for a project member and broadcasts it.
     pub async fn create_objective(
         &self,
         user: Uuid,
@@ -168,8 +164,6 @@ impl Sprints {
     }
 }
 
-/// Locks the project row so sprint scheduling changes run one at a time, and returns
-/// the project's sprint length in days.
 pub async fn lock_schedule(db: &impl ConnectionTrait, project: Uuid) -> AppResult<i32> {
     projects::Entity::find_by_id(project)
         .lock(LockType::NoKeyUpdate)
@@ -179,7 +173,6 @@ pub async fn lock_schedule(db: &impl ConnectionTrait, project: Uuid) -> AppResul
         .ok_or(AppError::NotFound)
 }
 
-/// A sprint's objectives, in board order.
 pub async fn load_objectives(
     db: &impl ConnectionTrait,
     sprint: Uuid,
@@ -195,7 +188,6 @@ pub async fn load_objectives(
         .collect())
 }
 
-/// A project's sprint with its objectives.
 pub async fn load_detail(
     db: &impl ConnectionTrait,
     project: Uuid,

@@ -22,7 +22,6 @@ use crate::{
     },
 };
 
-/// The project's alert switches, created with their defaults on first use.
 async fn ensure_integrations(state: &AppState, project_id: Uuid) -> ApiResult<integrations::Model> {
     integrations::Entity::insert(integrations::ActiveModel {
         project_id: Set(project_id),

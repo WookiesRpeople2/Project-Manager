@@ -12,7 +12,6 @@ use crate::http::{
     vocabulary::DiscordTargetKind,
 };
 
-/// A sprint ending tomorrow, paired with one Discord destination to remind.
 #[derive(Debug, FromQueryResult)]
 pub struct DiscordSprintReminder {
     #[sea_orm(nested)]
@@ -23,7 +22,6 @@ pub struct DiscordSprintReminder {
     pub user_id: Option<String>,
 }
 
-/// A stalled task, paired with one Discord destination to alert.
 #[derive(Debug, FromQueryResult)]
 pub struct DiscordStalledTask {
     #[sea_orm(nested)]
@@ -34,13 +32,10 @@ pub struct DiscordStalledTask {
     pub user_id: Option<String>,
 }
 
-/// What Discord alert delivery needs from storage. The database implements it; tests
-/// swap in fakes.
 #[async_trait::async_trait]
 pub trait DiscordNotificationRepository: Send + Sync {
     async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>>;
     async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>>;
-    /// Records that the alert `dedupe_key` was sent; false when it already was.
     async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool>;
 }
 
@@ -91,7 +86,6 @@ pub trait DiscordDelivery: Sync {
     fn send(&self, channel_id: &str, content: String) -> impl Future<Output = ()> + Send;
 }
 
-/// Sends due Discord reminders and alerts every notification poll interval.
 pub fn spawn(
     repository: impl DiscordNotificationRepository + 'static,
     delivery: impl DiscordDelivery + Send + 'static,

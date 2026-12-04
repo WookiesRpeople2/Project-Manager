@@ -1,6 +1,3 @@
-//! Multipart request bodies. They are HTTP wire formats, so they live here rather
-//! than in `crate::http::models`.
-
 use crate::http::vocabulary::MockupKind;
 use axum::{body::Bytes, extract::multipart::Field};
 use axum_typed_multipart::{FieldData, TryFromField, TryFromMultipart, TypedMultipartError};
@@ -35,7 +32,6 @@ pub struct UploadMockupForm {
     pub kind: Option<MockupKindField>,
 }
 
-/// A `MockupKind` read from a multipart text field.
 pub struct MockupKindField(pub MockupKind);
 
 #[async_trait::async_trait]

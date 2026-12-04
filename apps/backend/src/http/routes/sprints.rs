@@ -39,7 +39,6 @@ async fn lock_sprint_status(
         .ok_or(AppError::NotFound.into())
 }
 
-/// The database's current date, which the sprint schedule is measured in.
 async fn current_date(db: &impl ConnectionTrait) -> ApiResult<NaiveDate> {
     let row = db
         .query_one_raw(Statement::from_string(
@@ -51,7 +50,6 @@ async fn current_date(db: &impl ConnectionTrait) -> ApiResult<NaiveDate> {
     Ok(row.try_get("", "today")?)
 }
 
-/// Plans the sprint after the active one when automation is on and none is planned yet.
 async fn plan_next_sprint(
     db: &impl ConnectionTrait,
     project_id: Uuid,

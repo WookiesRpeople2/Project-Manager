@@ -3,13 +3,6 @@ use std::{fs, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{ext::IdentExt, visit::Visit, UseTree};
 
-// Each row names a module (a directory or file, relative to apps/backend) and the
-// path prefixes its files may not use. `crate::http` is the core domain (models,
-// entities, services, platform) plus the REST surface (routes, router, state);
-// `discord`, `email`, `github` and `mcp` are integrations built on that core. Integrations
-// use the core but never each other or the REST surface, and the core never
-// reaches back up into an integration. Add a row when a module needs another
-// restriction.
 const INTEGRATIONS: &[&str] = &[
     "crate::discord",
     "crate::email",
@@ -173,8 +166,6 @@ const RULES: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Top-level modules of the crate; anything else under `src/` is a file the
-/// composition root owns. See the README's "Top-level modules".
 const TOP_LEVEL_MODULES: &[&str] = &[
     "app", "bin", "discord", "email", "github", "http", "lib", "main", "mcp",
 ];
@@ -217,7 +208,6 @@ impl Dependencies {
         }
     }
 
-    /// Whether a macro token could start a path this checker cares about.
     fn starts_path(&self, ident: &str) -> bool {
         matches!(ident, "crate" | "super")
             || self

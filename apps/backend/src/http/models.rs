@@ -669,7 +669,6 @@ pub struct StalledTaskEvent {
     pub assignee_name: String,
 }
 
-/// Builds an API model from the entity row it mirrors, field by field.
 macro_rules! from_entity {
     ($($model:ident from $entity:ident { $($field:ident),+ $(,)? })+) => {$(
         impl From<entities::$entity::Model> for $model {
@@ -703,7 +702,6 @@ from_entity! {
     }
 }
 
-/// A task without its features; [`attach_feature_ids`](crate::http::services::tasks::attach_feature_ids) fills them in.
 impl From<entities::tasks::Model> for Task {
     fn from(row: entities::tasks::Model) -> Self {
         Self {

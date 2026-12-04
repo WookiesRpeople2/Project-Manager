@@ -1,6 +1,3 @@
-//! What the email and Discord alerts share: the queries for due events, the
-//! dedupe ledger that stops an alert going out twice, and how often to poll.
-
 use std::time::Duration as PollDuration;
 
 use chrono::Utc;
@@ -8,12 +5,8 @@ use sea_orm::{ConnectionTrait, DbErr, EntityTrait, Set};
 
 use crate::http::{entities::email_dispatches, models::StalledTaskEvent};
 
-/// How often the alert workers look for due events.
 pub const POLL_INTERVAL: PollDuration = PollDuration::from_secs(15 * 60);
 
-/// Active sprints ending tomorrow in projects with alerts on. `{recipient}` selects the
-/// recipient columns, `{targets}` joins the recipients, and `{enabled}` is the
-/// `project_integrations` flag that must be set, followed by any recipient filter.
 pub const SPRINTS_ENDING_TOMORROW: &str = "
     SELECT s.id AS sprint_id, s.name AS sprint_name, s.ends_on, p.id AS project_id,
            p.name AS project_name, {recipient}
@@ -26,8 +19,6 @@ pub const SPRINTS_ENDING_TOMORROW: &str = "
       AND s.ends_on = CURRENT_DATE + 1
       AND i.{enabled}";
 
-/// Assigned tasks that have sat outside the final column longer than the project's
-/// stalled-task threshold; placeholders as in [`SPRINTS_ENDING_TOMORROW`].
 pub const STALLED_TASKS: &str = "
     SELECT t.id AS task_id, t.task_number, t.title, c.name AS column_name,
            t.column_entered_at, p.id AS project_id, p.name AS project_name,
@@ -50,7 +41,6 @@ pub const STALLED_TASKS: &str = "
       )
       AND t.column_entered_at <= NOW() - make_interval(days => p.stalled_task_days)";
 
-/// Fills the placeholders of [`SPRINTS_ENDING_TOMORROW`] or [`STALLED_TASKS`].
 pub fn due_events_sql(template: &str, recipient: &str, targets: &str, enabled: &str) -> String {
     template
         .replace("{recipient}", recipient)
@@ -58,7 +48,6 @@ pub fn due_events_sql(template: &str, recipient: &str, targets: &str, enabled: &
         .replace("{enabled}", enabled)
 }
 
-/// Records that the alert `dedupe_key` was sent; false when it already was.
 pub async fn claim(db: &impl ConnectionTrait, kind: &str, dedupe_key: &str) -> Result<bool, DbErr> {
     let inserted = email_dispatches::Entity::insert(email_dispatches::ActiveModel {
         kind: Set(kind.to_owned()),

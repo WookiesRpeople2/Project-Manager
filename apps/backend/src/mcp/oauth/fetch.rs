@@ -71,7 +71,6 @@ fn public_ip(ip: IpAddr) -> bool {
         IpAddr::V4(ip) => public_ipv4(ip),
         IpAddr::V6(ip) => {
             let [first, second, ..] = ip.segments();
-            // Only global unicast, excluding IETF assignments, documentation and 6to4.
             (0x2000..=0x3fff).contains(&first)
                 && !(first == 0x2001 && (second < 0x0200 || second == 0x0db8))
                 && first != 0x2002

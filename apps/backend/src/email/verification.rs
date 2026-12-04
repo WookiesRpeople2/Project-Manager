@@ -1,5 +1,3 @@
-//! The email that confirms a new account's address.
-
 use crate::http::error::AppResult;
 
 use super::{

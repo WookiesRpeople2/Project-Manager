@@ -51,7 +51,6 @@ pub async fn fetch_local_commits(path: &str) -> AppResult<Vec<NormalizedCommit>>
             .ok()
             .map(|d| d.with_timezone(&Utc))
             .or_else(|| {
-                // fallback unix
                 parts[2]
                     .parse::<i64>()
                     .ok()

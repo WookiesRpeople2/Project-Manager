@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::http::error::{AppError, AppResult};
+use crate::http::{
+    error::{AppError, AppResult},
+    platform::env,
+};
 
 const API: &str = "https://discord.com/api/v10";
 pub const BOT_PERMISSIONS: u64 = 0x400 | 0x800;
@@ -66,31 +69,19 @@ impl DiscordBot {
     }
 
     pub fn from_env() -> Option<Self> {
-        let token = std::env::var("DISCORD_BOT_TOKEN")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())?;
-        let client_id = std::env::var("DISCORD_CLIENT_ID")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())?;
-        let interactions_key = std::env::var("DISCORD_INTERACTIONS_PUBLIC_KEY")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .and_then(|value| {
-                match hex::decode(value.trim())
-                    .ok()
-                    .and_then(|key| key.try_into().ok())
-                {
-                    Some(key) => Some(key),
-                    None => {
-                        tracing::warn!(
-                            "DISCORD_INTERACTIONS_PUBLIC_KEY must contain a 32-byte hex key"
-                        );
-                        None
-                    }
+        let token = env::optional("DISCORD_BOT_TOKEN")?;
+        let client_id = env::optional("DISCORD_CLIENT_ID")?;
+        let interactions_key = env::optional("DISCORD_INTERACTIONS_PUBLIC_KEY").and_then(|value| {
+            match hex::decode(value).ok().and_then(|key| key.try_into().ok()) {
+                Some(key) => Some(key),
+                None => {
+                    tracing::warn!(
+                        "DISCORD_INTERACTIONS_PUBLIC_KEY must contain a 32-byte hex key"
+                    );
+                    None
                 }
-            });
+            }
+        });
         Some(Self {
             http: reqwest::Client::new(),
             token,

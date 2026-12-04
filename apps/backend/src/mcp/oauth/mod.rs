@@ -1,8 +1,3 @@
-//! OAuth endpoints MCP clients call directly: discovery metadata (RFC 9728, RFC 8414),
-//! dynamic client registration (RFC 7591), the token endpoint and token revocation (RFC 7009). They speak the
-//! OAuth wire formats rather than the app's JSON API, so they stay out of OpenAPI.
-//! The authorization endpoint itself is the SPA consent page at `/oauth/authorize`.
-
 pub(crate) mod fetch;
 pub mod service;
 pub mod store;
@@ -48,8 +43,6 @@ pub fn router(oauth: OAuth) -> Router {
         .with_state(oauth)
 }
 
-/// Paths MCP clients call from arbitrary origins (browser-based clients such as the
-/// MCP Inspector). None of them read cookies, so any origin may call them.
 pub fn is_agent_path(path: &str) -> bool {
     path.starts_with("/.well-known/oauth-") || [REGISTER, TOKEN, REVOKE, MCP_PATH].contains(&path)
 }
@@ -163,7 +156,6 @@ fn invalid_form(rejection: FormRejection) -> Response {
     ))
 }
 
-/// An OAuth error that challenges for Basic auth when the client authenticated with it.
 fn client_error(error: OAuthError, used_basic: bool) -> Response {
     let invalid_client = error.code == OAuthErrorCode::InvalidClient;
     let mut response = oauth_error(error);
@@ -175,8 +167,6 @@ fn client_error(error: OAuthError, used_basic: bool) -> Response {
     response
 }
 
-/// Replaces form client credentials with `Authorization: Basic` ones when present, which
-/// take precedence; returns whether Basic auth was used.
 fn apply_basic_credentials(
     headers: &HeaderMap,
     client_id: &mut Option<String>,
@@ -190,7 +180,6 @@ fn apply_basic_credentials(
     true
 }
 
-/// `Authorization: Basic` client credentials, each form-urlencoded (RFC 6749 §2.3.1).
 fn basic_credentials(headers: &HeaderMap) -> Option<(String, String)> {
     let encoded = headers
         .get(AUTHORIZATION)?

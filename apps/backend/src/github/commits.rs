@@ -1,6 +1,3 @@
-//! Commit history: syncing it from each project repository and linking commits to
-//! the tasks their messages mention (`#12`, `TASK-12`).
-
 use sea_orm::{
     sea_query::{Expr, ExprTrait, NullOrdering, OnConflict, Order},
     ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select, Set,
@@ -16,7 +13,6 @@ use crate::http::{
     vocabulary::RepoKind,
 };
 
-/// Commits with the name of the repository each came from, newest first.
 fn with_repo_name(query: Select<commits::Entity>) -> Select<commits::Entity> {
     query
         .column_as(project_repos::Column::Name, "repo_name")
@@ -28,7 +24,6 @@ fn with_repo_name(query: Select<commits::Entity>) -> Select<commits::Entity> {
         )
 }
 
-/// The project's 200 most recent commits.
 pub async fn list(db: &impl ConnectionTrait, project_id: Uuid) -> AppResult<Vec<Commit>> {
     Ok(
         with_repo_name(commits::Entity::find().filter(commits::Column::ProjectId.eq(project_id)))
@@ -39,7 +34,6 @@ pub async fn list(db: &impl ConnectionTrait, project_id: Uuid) -> AppResult<Vec<
     )
 }
 
-/// The commits linked to a task.
 pub async fn for_task(
     db: &impl ConnectionTrait,
     project_id: Uuid,
@@ -56,7 +50,6 @@ pub async fn for_task(
     .await?)
 }
 
-/// How many commits each of the project's tasks has.
 pub async fn counts(
     db: &impl ConnectionTrait,
     project_id: Uuid,
@@ -76,8 +69,6 @@ pub async fn counts(
         .await?)
 }
 
-/// Fetches every repository's history, stores new commits and links them to tasks.
-/// A GitHub repository without its own token uses `user_token`, then `fallback_token`.
 pub async fn sync(
     db: &impl ConnectionTrait,
     events: &ProjectEvents,
@@ -135,7 +126,6 @@ pub async fn sync(
     })
 }
 
-/// Upserts the repository's commits and links each to the tasks its message mentions.
 async fn store(
     db: &impl ConnectionTrait,
     events: &ProjectEvents,

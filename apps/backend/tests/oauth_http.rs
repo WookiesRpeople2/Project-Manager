@@ -1,5 +1,3 @@
-//! The OAuth flow as an MCP client (Claude, ChatGPT, Cursor) sees it over HTTP.
-
 mod support;
 
 use axum::{

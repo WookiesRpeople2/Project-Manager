@@ -18,10 +18,7 @@ pub struct SecretBox {
 
 impl SecretBox {
     pub fn from_env() -> Option<Self> {
-        let raw = std::env::var("INTEGRATIONS_ENCRYPTION_KEY")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())?;
+        let raw = super::env::optional("INTEGRATIONS_ENCRYPTION_KEY")?;
         match Self::from_key_material(&raw) {
             Ok(box_) => Some(box_),
             Err(error) => {

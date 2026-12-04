@@ -14,7 +14,6 @@ use crate::http::{
 
 const DEFAULT_COLUMNS: [&str; 5] = ["Todo", "In progress", "Reviewing", "Validating", "Done"];
 
-/// Projects and their board columns, shared by the REST API and MCP.
 #[derive(Clone)]
 pub struct Projects {
     db: DatabaseConnection,
@@ -33,7 +32,6 @@ impl Projects {
         Ok(())
     }
 
-    /// Projects the user is a member of, newest first.
     pub async fn list(&self, user: Uuid) -> AppResult<Vec<Project>> {
         Ok(projects::Entity::find()
             .inner_join(project_members::Entity)
@@ -46,7 +44,6 @@ impl Projects {
             .collect())
     }
 
-    /// Creates a project owned by the user with the default board columns.
     pub async fn create(&self, user: Uuid, body: CreateProjectRequest) -> AppResult<Project> {
         let name = body.name.trim();
         if name.is_empty() {
@@ -87,13 +84,11 @@ impl Projects {
         Ok(project.into())
     }
 
-    /// Board columns of a project the user is a member of, in board order.
     pub async fn columns(&self, user: Uuid, project: Uuid) -> AppResult<Vec<BoardColumn>> {
         self.check_member(user, project).await?;
         columns_of(&self.db, project).await
     }
 
-    /// Inserts a column before the final workflow column and broadcasts it.
     pub async fn create_column(
         &self,
         user: Uuid,
@@ -136,7 +131,6 @@ impl Projects {
     }
 }
 
-/// The user's role in the project, or `None` when they are not a member.
 pub async fn member_role(
     db: &impl ConnectionTrait,
     project: Uuid,
@@ -148,7 +142,6 @@ pub async fn member_role(
         .map(|member| member.role))
 }
 
-/// Board columns of a project, in board order.
 pub async fn columns_of(db: &impl ConnectionTrait, project: Uuid) -> AppResult<Vec<BoardColumn>> {
     Ok(board_columns::Entity::find()
         .filter(board_columns::Column::ProjectId.eq(project))
@@ -160,7 +153,6 @@ pub async fn columns_of(db: &impl ConnectionTrait, project: Uuid) -> AppResult<V
         .collect())
 }
 
-/// Locks the project row so concurrent column changes run one at a time.
 pub async fn lock_for_column_change(db: &impl ConnectionTrait, project: Uuid) -> AppResult<()> {
     projects::Entity::find_by_id(project)
         .lock(LockType::NoKeyUpdate)
@@ -170,7 +162,6 @@ pub async fn lock_for_column_change(db: &impl ConnectionTrait, project: Uuid) ->
     Ok(())
 }
 
-/// Rejects `name` when another column of the project has it, ignoring case.
 pub async fn require_unique_column_name(
     db: &impl ConnectionTrait,
     project: Uuid,

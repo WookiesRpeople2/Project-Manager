@@ -1,11 +1,3 @@
-//! OAuth 2.1 authorization server for the MCP endpoint, following the MCP
-//! authorization spec (2026-07-28): dynamic client registration (RFC 7591),
-//! authorization code + S256 PKCE, resource indicators (RFC 8707), `iss` in
-//! authorization responses (RFC 9207) and rotating refresh tokens.
-//!
-//! Tokens are opaque random strings; only their SHA-256 hashes are stored, so a
-//! database leak does not leak usable credentials, and deleting a grant revokes it.
-
 mod client_metadata;
 
 use self::client_metadata::MetadataClients;
@@ -35,7 +27,6 @@ pub const GRANT_TYPES: [&str; 2] = ["authorization_code", "refresh_token"];
 const CODE_TTL: Duration = Duration::minutes(5);
 const ACCESS_TOKEN_TTL: Duration = Duration::hours(1);
 const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
-/// How long a registered client may take to complete its first authorization.
 const UNAUTHORIZED_CLIENT_TTL: Duration = Duration::days(1);
 const REVOKED_CODE: &str = "the code was already used; the authorization was revoked";
 const CLEANUP_INTERVAL: Interval = Interval::from_secs(60 * 60);
@@ -43,9 +34,7 @@ const CLEANUP_INTERVAL: Interval = Interval::from_secs(60 * 60);
 const MAX_REDIRECT_URIS: usize = 10;
 const MAX_URI_LENGTH: usize = 2000;
 const MAX_CLIENT_NAME_LENGTH: usize = 200;
-/// RFC 7636 bounds for both the code verifier and its S256 challenge.
 const PKCE_LENGTH: RangeInclusive<usize> = 43..=128;
-/// Private-use schemes of MCP clients that predate reverse-domain schemes (RFC 8252 §7.1).
 const NATIVE_APP_SCHEMES: &[&str] = &["cursor", "vscode", "vscode-insiders", "windsurf", "zed"];
 
 pub const AUTH_METHOD_NONE: &str = "none";
@@ -55,7 +44,6 @@ pub const AUTH_METHODS: &[&str] = &[
     "client_secret_basic",
 ];
 
-/// RFC 7591 client metadata; fields the server does not use are ignored.
 #[derive(Debug, Default, Deserialize)]
 pub struct ClientRegistration {
     pub client_name: Option<String>,
@@ -78,7 +66,6 @@ pub struct RegisteredClient {
     pub response_types: [&'static str; 1],
 }
 
-/// Form body of a token request. `client_id`/`client_secret` may instead come from HTTP Basic auth.
 #[derive(Debug, Default, Deserialize)]
 pub struct TokenRequest {
     pub grant_type: Option<String>,
@@ -92,11 +79,9 @@ pub struct TokenRequest {
     pub scope: Option<String>,
 }
 
-/// Form body of an RFC 7009 revocation request. Client credentials may come from HTTP Basic auth.
 #[derive(Debug, Default, Deserialize)]
 pub struct RevocationRequest {
     pub token: Option<String>,
-    /// Accepted but not needed: both token types are looked up.
     pub token_type_hint: Option<String>,
     pub client_id: Option<String>,
     pub client_secret: Option<String>,
@@ -111,7 +96,6 @@ pub struct TokenResponse {
     pub scope: String,
 }
 
-/// Error codes from RFC 6749 §4.1.2.1 and §5.2, RFC 7591 §3.2.2 and RFC 8707 §2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OAuthErrorCode {
     InvalidRequest,
@@ -143,7 +127,6 @@ impl OAuthErrorCode {
     }
 }
 
-/// An OAuth error response (RFC 6749 §5.2 / RFC 7591 §3.2.2).
 #[derive(Debug, PartialEq, Eq)]
 pub struct OAuthError {
     pub code: OAuthErrorCode,
@@ -175,8 +158,6 @@ fn log_storage_error(error: &AppError) {
     tracing::error!("oauth storage error: {error}");
 }
 
-/// The request cannot be redirected back to the client (unknown client or redirect URI),
-/// so the user is shown this message instead.
 #[derive(Debug, PartialEq, Eq)]
 pub struct InvalidAuthorization(pub String);
 
@@ -212,12 +193,10 @@ impl OAuth {
         self
     }
 
-    /// Issuer identifier of the authorization server (RFC 8414): the app's public origin.
     pub fn issuer(&self) -> &str {
         &self.issuer
     }
 
-    /// Canonical URI of the MCP server, the only resource tokens are issued for.
     pub fn resource(&self) -> String {
         format!("{}{MCP_PATH}", self.issuer)
     }
@@ -290,7 +269,6 @@ impl OAuth {
         })
     }
 
-    /// Validates an authorization request for the consent page.
     pub async fn review(
         &self,
         request: &OAuthAuthorizationRequest,
@@ -308,7 +286,6 @@ impl OAuth {
         })
     }
 
-    /// Records the user's decision and returns where to send the browser next.
     pub async fn decide(
         &self,
         user_id: Uuid,
@@ -373,8 +350,6 @@ impl OAuth {
         }
     }
 
-    /// RFC 7009 token revocation. Revoking either token of a grant revokes the whole grant.
-    /// Unknown tokens and tokens issued to other clients succeed without effect (§2.2).
     pub async fn revoke(&self, request: RevocationRequest) -> Result<(), OAuthError> {
         let client = self
             .authenticate_client(
@@ -394,21 +369,16 @@ impl OAuth {
         Ok(())
     }
 
-    /// The MCP clients the user authorized whose access has not expired.
     pub async fn connected_apps(&self, user_id: Uuid) -> AppResult<Vec<ConnectedApp>> {
         self.repository
             .connected_apps(user_id, (self.clock)())
             .await
     }
 
-    /// Revokes one of the user's connected apps; false when the user has no such grant.
     pub async fn disconnect(&self, user_id: Uuid, grant_id: Uuid) -> AppResult<bool> {
         self.repository.delete_user_grant(user_id, grant_id).await
     }
 
-    /// Deletes expired grants and codes, and clients that never completed an authorization.
-    /// Used codes are kept while their grant lives so a replayed code can still revoke it, and
-    /// expired codes get one code lifetime of grace so a redemption in flight is not cut off.
     pub async fn sweep(&self) -> AppResult<()> {
         let now = (self.clock)();
         self.repository
@@ -420,7 +390,6 @@ impl OAuth {
             .await
     }
 
-    /// Runs `sweep` every hour in the background.
     pub fn spawn_cleanup(self) {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
@@ -434,7 +403,6 @@ impl OAuth {
         });
     }
 
-    /// Returns the user an MCP access token belongs to, if it is valid for this server.
     pub async fn authenticate(&self, access_token: &str) -> AppResult<Option<Uuid>> {
         let grant = self
             .repository
@@ -541,10 +509,6 @@ impl OAuth {
         Ok(response)
     }
 
-    /// A refresh token that was already rotated away means it leaked or a client misbehaved,
-    /// so the grant it belonged to is revoked (OAuth 2.1 §4.3.1). This includes a concurrent
-    /// refresh that lost the race; the client then has to authorize again. Only the token one
-    /// rotation back is remembered, so older tokens are simply rejected.
     async fn reject_replayed_refresh(&self, presented_hash: &str) -> OAuthError {
         match self
             .repository
@@ -559,8 +523,6 @@ impl OAuth {
         }
     }
 
-    /// A code redeemed twice may have been intercepted, so the tokens issued from it
-    /// are revoked (OAuth 2.1 §4.1.3).
     async fn reject_reused_code(&self, code_hash: &str) -> OAuthError {
         match self.repository.revoke_code(code_hash).await {
             Ok(true) => OAuthError::invalid_grant(REVOKED_CODE),
@@ -769,9 +731,6 @@ fn is_local_redirect(uri: &str) -> bool {
     Url::parse(uri).is_ok_and(|url| url.scheme() != "https")
 }
 
-/// Redirect URIs must be HTTPS, HTTP on a loopback host, or a native app's private-use scheme:
-/// a reverse-domain scheme (`com.example.app:/callback`) or a known MCP client's scheme
-/// (Cursor and VS Code redirect to `cursor://…` / `vscode://…`).
 fn allowed_redirect(uri: &str) -> Result<(), &'static str> {
     if uri.len() > MAX_URI_LENGTH {
         return Err("too long");
@@ -789,7 +748,6 @@ fn allowed_redirect(uri: &str) -> Result<(), &'static str> {
     }
 }
 
-/// Exact match, except that loopback redirects may use any port (RFC 8252 §7.3).
 fn redirect_matches(registered: &str, requested: &str) -> bool {
     if registered == requested {
         return true;
@@ -806,7 +764,6 @@ fn redirect_matches(registered: &str, requested: &str) -> bool {
     registered == requested
 }
 
-/// RFC 8707 resource URIs compared with case-insensitive scheme and host and no trailing slash.
 fn canonical(uri: &str) -> Option<String> {
     let url = Url::parse(uri).ok()?;
     if url.fragment().is_some() || url.query().is_some() {

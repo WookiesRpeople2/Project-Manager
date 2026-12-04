@@ -14,7 +14,6 @@ use crate::http::{
 
 const DEFAULT_COLOR: &str = "#0D9488";
 
-/// Project features, shared by the REST API and MCP.
 #[derive(Clone)]
 pub struct Features {
     db: DatabaseConnection,
@@ -33,7 +32,6 @@ impl Features {
         Ok(())
     }
 
-    /// Features of a project the user is a member of.
     pub async fn list(&self, user: Uuid, project: Uuid) -> AppResult<Vec<Feature>> {
         self.check_member(user, project).await?;
         Ok(features::Entity::find()
@@ -46,7 +44,6 @@ impl Features {
             .collect())
     }
 
-    /// Creates a feature for a project member and broadcasts it.
     pub async fn create(
         &self,
         user: Uuid,

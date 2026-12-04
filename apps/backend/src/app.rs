@@ -1,6 +1,3 @@
-//! Composes the top-level modules into one server: the `http` REST API, then the
-//! routes the `mcp` and `discord` integrations serve themselves.
-
 use axum::{
     http::{header::WWW_AUTHENTICATE, HeaderName, HeaderValue},
     Router,
@@ -30,7 +27,6 @@ pub fn router(state: AppState) -> Router {
         .merge(discord)
 }
 
-/// The web app may call every route; MCP clients may call the OAuth and MCP routes from any origin.
 pub fn cors(frontend_origin: HeaderValue) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(move |origin, parts| {
