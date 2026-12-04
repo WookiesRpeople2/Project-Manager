@@ -637,3 +637,13 @@ pub struct OAuthDecisionRequest {
 pub struct OAuthRedirect {
     pub redirect_url: String,
 }
+
+/// An MCP client the user authorized; revoking it ends the client's access.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ConnectedApp {
+    pub id: Uuid,
+    pub client_name: String,
+    pub connected_at: DateTime<Utc>,
+    #[schema(required = true)]
+    pub last_refreshed_at: Option<DateTime<Utc>>,
+}

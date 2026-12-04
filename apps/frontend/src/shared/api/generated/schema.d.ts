@@ -145,6 +145,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/oauth/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_connected_apps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revoke_connected_app"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/oauth/consent": {
         parameters: {
             query?: never;
@@ -952,6 +984,16 @@ export interface components {
             sha: string;
             source: components["schemas"]["RepoKind"];
         };
+        /** @description An MCP client the user authorized; revoking it ends the client's access. */
+        ConnectedApp: {
+            client_name: string;
+            /** Format: date-time */
+            connected_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_refreshed_at: string | null;
+        };
         CreateColumnRequest: {
             name: string;
         };
@@ -1650,6 +1692,7 @@ export type AddMemberRequest = components['schemas']['AddMemberRequest'];
 export type AuthResponse = components['schemas']['AuthResponse'];
 export type BoardColumn = components['schemas']['BoardColumn'];
 export type Commit = components['schemas']['Commit'];
+export type ConnectedApp = components['schemas']['ConnectedApp'];
 export type CreateColumnRequest = components['schemas']['CreateColumnRequest'];
 export type CreateFeatureRequest = components['schemas']['CreateFeatureRequest'];
 export type CreateFolderRequest = components['schemas']['CreateFolderRequest'];
@@ -2094,6 +2137,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_connected_apps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedApp"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_connected_app: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Error */

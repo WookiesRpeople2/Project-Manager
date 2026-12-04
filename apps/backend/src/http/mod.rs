@@ -48,6 +48,7 @@ models!(
     AuthResponse,
     BoardColumn,
     Commit,
+    ConnectedApp,
     DocFolder,
     Document,
     DocumentAttachment,

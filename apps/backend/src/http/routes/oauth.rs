@@ -1,11 +1,15 @@
-use axum::extract::State;
+use axum::extract::{Path, State};
+use uuid::Uuid;
 
 use crate::{
     error::{AppError, AppResult},
     http::auth::AuthUser,
     http::state::AppState,
     http::{Json, Query},
-    models::{OAuthAuthorizationRequest, OAuthConsent, OAuthDecisionRequest, OAuthRedirect},
+    models::{
+        ConnectedApp, OAuthAuthorizationRequest, OAuthConsent, OAuthDecisionRequest, OAuthRedirect,
+        OkResponse,
+    },
     services::oauth::InvalidAuthorization,
 };
 
@@ -39,4 +43,24 @@ pub async fn decide_authorization(
         .await
         .map_err(shown)?;
     Ok(Json(OAuthRedirect { redirect_url }))
+}
+
+#[utoipa::path(get, path = "/api/oauth/connections", tag = "oauth")]
+pub async fn list_connected_apps(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Vec<ConnectedApp>>> {
+    state.oauth.connected_apps(user.id).await.map(Json)
+}
+
+#[utoipa::path(delete, path = "/api/oauth/connections/{connection_id}", tag = "oauth")]
+pub async fn revoke_connected_app(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(connection_id): Path<Uuid>,
+) -> AppResult<Json<OkResponse>> {
+    if !state.oauth.disconnect(user.id, connection_id).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(OkResponse { ok: true }))
 }

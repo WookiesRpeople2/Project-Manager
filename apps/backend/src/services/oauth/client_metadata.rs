@@ -99,6 +99,7 @@ fn parse_document(id: &str, body: &[u8]) -> Option<OAuthClient> {
         redirect_uris: document.redirect_uris,
         auth_method: AUTH_METHOD_NONE.into(),
         secret_hash: None,
+        created_at: chrono::Utc::now(),
     })
 }
 

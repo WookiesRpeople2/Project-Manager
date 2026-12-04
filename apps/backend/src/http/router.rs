@@ -37,6 +37,8 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::oauth::review_authorization,
             routes::oauth::decide_authorization
         ))
+        .routes(routes!(routes::oauth::list_connected_apps))
+        .routes(routes!(routes::oauth::revoke_connected_app))
         .routes(routes!(
             routes::github_oauth::github_status,
             routes::github_oauth::github_start,

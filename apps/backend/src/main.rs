@@ -100,12 +100,14 @@ async fn main() -> anyhow::Result<()> {
         project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
         events.clone(),
     );
+    let oauth = OAuth::new(PgOAuthRepository::new(db.clone()), &origin);
+    oauth.clone().spawn_cleanup();
     let discord_routes = discord::router(tasks.clone(), discord.clone());
     discord::register_commands(discord.as_ref());
     let state = AppState {
         events,
         tasks,
-        oauth: OAuth::new(PgOAuthRepository::new(db.clone()), &origin),
+        oauth: oauth.clone(),
         db,
         alert_settings: AlertSettings::new(notifications),
         jwt_secret,

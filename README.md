@@ -81,6 +81,8 @@ MCP clients sign in with OAuth, as the [MCP authorization spec](https://modelcon
 
 The client opens a Project Manager page that asks you to sign in and approve access. Access tokens last one hour and refresh automatically for 30 days.
 
+To see or revoke the apps you connected, open the account menu and choose **Connected apps**. Revoking an app ends its access at once.
+
 The OAuth endpoints that clients discover automatically:
 
 | Endpoint | Purpose |
@@ -90,6 +92,7 @@ The OAuth endpoints that clients discover automatically:
 | `/api/oauth/register` | Dynamic client registration (RFC 7591) |
 | `/oauth/authorize` | Consent page (authorization code with S256 PKCE) |
 | `/api/oauth/token` | Token endpoint (authorization code and rotating refresh tokens) |
+| `/api/oauth/revoke` | Token revocation (RFC 7009); revoking either token ends the whole authorization |
 
 `FRONTEND_ORIGIN` is the OAuth issuer and the base of the MCP resource URL, so it must be the public HTTPS origin users reach. The frontend's nginx proxies `/.well-known/oauth-*` and `/api/` to the backend.
 

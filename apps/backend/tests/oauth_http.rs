@@ -107,6 +107,14 @@ async fn discovery_documents_describe_the_mcp_resource_and_its_authorization_ser
         format!("{ORIGIN}/api/oauth/register")
     );
     assert_eq!(
+        metadata["revocation_endpoint"],
+        format!("{ORIGIN}/api/oauth/revoke")
+    );
+    assert_eq!(
+        metadata["revocation_endpoint_auth_methods_supported"],
+        json!(["none", "client_secret_post", "client_secret_basic"])
+    );
+    assert_eq!(
         metadata["code_challenge_methods_supported"],
         json!(["S256"])
     );
@@ -293,6 +301,7 @@ async fn mcp_clients_may_call_oauth_endpoints_cross_origin_but_not_the_app_api()
     for path in [
         "/api/oauth/token",
         "/api/oauth/register",
+        "/api/oauth/revoke",
         "/api/mcp",
         "/.well-known/oauth-authorization-server",
     ] {
@@ -303,7 +312,11 @@ async fn mcp_clients_may_call_oauth_endpoints_cross_origin_but_not_the_app_api()
             "{path}"
         );
     }
-    for path in ["/api/oauth/consent", "/api/projects"] {
+    for path in [
+        "/api/oauth/consent",
+        "/api/oauth/connections",
+        "/api/projects",
+    ] {
         let reply = send(&app, preflight(path)).await;
         assert!(
             !reply
@@ -312,4 +325,101 @@ async fn mcp_clients_may_call_oauth_endpoints_cross_origin_but_not_the_app_api()
             "{path}"
         );
     }
+}
+
+fn form(path: &str, body: String) -> Request<Body> {
+    Request::post(path)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn clients_revoke_tokens_at_the_rfc_7009_endpoint() {
+    let oauth = common::oauth();
+    let app = router::app().with_state(common::offline_state(oauth.clone()));
+    let (client_id, tokens) = common::connect(&oauth, Uuid::new_v4()).await;
+
+    let revoked = send(
+        &app,
+        form(
+            "/api/oauth/revoke",
+            format!(
+                "token={}&token_type_hint=refresh_token&client_id={client_id}",
+                tokens.refresh_token
+            ),
+        ),
+    )
+    .await;
+    assert_eq!(revoked.status, StatusCode::OK);
+    assert_eq!(revoked.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        oauth.authenticate(&tokens.access_token).await.unwrap(),
+        None
+    );
+
+    let again = send(
+        &app,
+        form(
+            "/api/oauth/revoke",
+            format!("token={}&client_id={client_id}", tokens.access_token),
+        ),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::OK);
+
+    let missing = send(
+        &app,
+        form("/api/oauth/revoke", format!("client_id={client_id}")),
+    )
+    .await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+    assert_eq!(missing.body["error"], "invalid_request");
+
+    let unknown = send(
+        &app,
+        form("/api/oauth/revoke", "token=x&client_id=pmc_unknown".into()),
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(unknown.body["error"], "invalid_client");
+}
+
+#[tokio::test]
+async fn signed_in_users_list_and_revoke_connected_apps() {
+    let oauth = common::oauth();
+    let app = router::app().with_state(common::offline_state(oauth.clone()));
+    let user = Uuid::new_v4();
+    let login = auth::create_token(user, common::JWT_SECRET).unwrap();
+    let (_, tokens) = common::connect(&oauth, user).await;
+    let authed = |method: Method, path: &str| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {login}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let unauthenticated = send(&app, get("/api/oauth/connections")).await;
+    assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+
+    let listed = send(&app, authed(Method::GET, "/api/oauth/connections")).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    let apps = listed.body.as_array().unwrap();
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0]["client_name"], "Test");
+    assert!(apps[0]["connected_at"].is_string());
+    assert_eq!(apps[0]["last_refreshed_at"], Value::Null);
+    let id = apps[0]["id"].as_str().unwrap();
+
+    let path = format!("/api/oauth/connections/{id}");
+    let revoked = send(&app, authed(Method::DELETE, &path)).await;
+    assert_eq!(revoked.status, StatusCode::OK);
+    assert_eq!(
+        oauth.authenticate(&tokens.access_token).await.unwrap(),
+        None
+    );
+    let gone = send(&app, authed(Method::DELETE, &path)).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
 }

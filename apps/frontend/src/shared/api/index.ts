@@ -11,6 +11,7 @@ export {
 export { useProjectSocket } from './use-project-socket'
 export type {
   BoardColumn,
+  ConnectedApp,
   DiscordTargetUpdate,
   DiscordTargetView,
   DocFolder,
