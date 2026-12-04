@@ -5,6 +5,8 @@ edition = "2021"
 default-run = "project_manager"
 
 [dependencies]
+async-trait = "0.1"
+bytes = "1"
 axum = { version = "0.8", features = ["multipart", "ws"] }
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.7", features = ["cors", "fs", "trace"] }
@@ -24,6 +26,7 @@ dotenvy = "0.15"
 futures-util = "0.3"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
 regex = "1"
+url = "2"
 mime_guess = "2"
 dashmap = "6"
 aws-config = "1"
@@ -36,10 +39,13 @@ utoipa-axum = "0.3"
 axum_typed_multipart = { version = "0.17", default-features = false, features = ["uuid_1"] }
 sha2 = "0.11.1"
 hex = "0.4.3"
+ring = "0.17"
 askama = "0.16.1"
 
 aes-gcm = "0.10.3"
 base64 = "0.22.1"
 
 [dev-dependencies]
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }
 tower = { version = "0.5", features = ["util"] }

@@ -47,13 +47,49 @@ Run from the root for everything, or with `--filter @project-manager/backend|fro
 
 ## API contract
 
-The contract is derived from the handler signatures: `Json`, `Query`, `Form`, `Binary` and `Redirect` from `apps/backend/src/http.rs` describe themselves, and annotations only carry the method, path and tag. Handlers are registered once in `apps/backend/src/router.rs`. WebSocket messages are the `ProjectEvent` enum, also part of the contract. During `pnpm dev`, every successful backend build rewrites `apps/backend/openapi.json`; Vite picks the change up, regenerates `src/shared/api/generated/schema.d.ts` and type errors show immediately. `$api` in `src/shared/api` exposes typed TanStack Query hooks on top of it.
+The backend’s [OpenAPI contract](apps/backend/openapi.json) describes the HTTP API
+and WebSocket events. Run `pnpm openapi` to regenerate the contract and frontend
+types.
 
-The contract is never public: the server has no route for it (covered by a test), the exporter is a separate binary left out of the production image, and the frontend only imports types, which are erased at build time. CI fails when the committed contract or types are stale.
+## MCP
 
-## Frontend architecture
+The backend serves a Streamable HTTP MCP endpoint at `{FRONTEND_ORIGIN}/api/mcp` (for example `https://pm.example.com/api/mcp`, or `http://localhost:5173/api/mcp` in development). Tools reuse the REST API's project membership checks.
 
-`apps/frontend/src` follows [Feature-Sliced Design](https://fsd.how): `app → pages → features → entities → shared`. `apps/frontend/oxlint-plugin` enforces it, along with arrow functions only, no `switch` and no comments. Add shadcn components with `pnpm dlx shadcn@latest add <name>` from `apps/frontend`, then run `pnpm lint:fix` and turn its function declarations into arrow functions.
+| Tool | Purpose |
+| --- | --- |
+| `list_projects` / `create_project` | Projects you belong to / create one you own |
+| `list_columns` / `create_column` | Board columns |
+| `list_sprints` / `create_sprint` / `create_sprint_objective` | Sprints and objectives |
+| `list_features` / `create_feature` | Feature labels |
+| `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids`) |
+
+### Connecting an agent
+
+MCP clients sign in with OAuth, as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) describes, so you only give them the URL:
+
+- **Claude** (claude.ai or Claude Desktop): Settings → Connectors → Add custom connector → paste the MCP URL.
+- **ChatGPT**: Settings → Connectors → Create (developer mode) → paste the MCP URL and choose OAuth.
+- **Cursor**: add the server to `~/.cursor/mcp.json`, then click *Connect* in Cursor's MCP settings:
+
+  ```json
+  { "mcpServers": { "project-manager": { "url": "https://pm.example.com/api/mcp" } } }
+  ```
+
+- **Claude Code**: `claude mcp add --transport http project-manager https://pm.example.com/api/mcp`, then run `/mcp` to sign in.
+
+The client opens a Project Manager page that asks you to sign in and approve access. Access tokens last one hour and refresh automatically for 30 days.
+
+The OAuth endpoints that clients discover automatically:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource/api/mcp` | Protected resource metadata (RFC 9728); also linked from the `WWW-Authenticate` header of a 401 from `/api/mcp` |
+| `/.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414) |
+| `/api/oauth/register` | Dynamic client registration (RFC 7591) |
+| `/oauth/authorize` | Consent page (authorization code with S256 PKCE) |
+| `/api/oauth/token` | Token endpoint (authorization code and rotating refresh tokens) |
+
+`FRONTEND_ORIGIN` is the OAuth issuer and the base of the MCP resource URL, so it must be the public HTTPS origin users reach. The frontend's nginx proxies `/.well-known/oauth-*` and `/api/` to the backend.
 
 ## Features
 
@@ -63,3 +99,23 @@ The contract is never public: the server has no route for it (covered by a test)
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
 - **Multi-user** — invite members by email; shared realtime board
+- **MCP** — create projects, sprints, features, and tasks from agent clients through the Rust API
+
+### Discord task commands
+
+To enable slash commands, configure `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`,
+and `DISCORD_INTERACTIONS_PUBLIC_KEY` with the values from the Discord application.
+In the Discord Developer Portal, set the Interactions Endpoint URL to
+`https://<your-app-host>/api/discord/interactions`.
+On startup, the backend replaces the application’s global commands with `/task` and `/help`.
+Install the bot in your server using its Project Manager integration invite.
+
+In Project Manager, connect your Discord account and join the project you want
+to update. Type `/task` in Discord and select an action. Choose a project by name
+first, then use Discord's suggestions to select a column or find a task by title
+or number.
+
+- `/help` lists the task commands in a private reply. It does not change the board.
+- `/task create` adds a task to the end of the selected column in the active sprint. Enter a title and an optional description.
+- `/task edit` updates the selected task's title, description, or both.
+- `/task move` moves the selected task to the end of the destination column.

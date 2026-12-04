@@ -145,6 +145,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/oauth/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["review_authorization"];
+        put?: never;
+        post: operations["decide_authorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1119,6 +1135,39 @@ export interface components {
             /** Format: double */
             position: number;
         };
+        /**
+         * @description The query string an MCP client sends to the authorization endpoint
+         *     (OAuth 2.1 authorization request with PKCE and an RFC 8707 resource indicator).
+         */
+        OAuthAuthorizationRequest: {
+            client_id?: string | null;
+            code_challenge?: string | null;
+            code_challenge_method?: string | null;
+            redirect_uri?: string | null;
+            resource?: string | null;
+            response_type?: string | null;
+            scope?: string | null;
+            state?: string | null;
+        };
+        OAuthConsent: {
+            client_name: string;
+            /** @description Set when the request is invalid in a way the client must hear about; send the user there. */
+            error_redirect: string | null;
+            /**
+             * @description True when the client receives the code on this machine (loopback or a native app scheme),
+             *     so the consent page cannot vouch for who is on the other end.
+             */
+            local_redirect: boolean;
+            redirect_uri: string;
+            scope: string;
+        };
+        OAuthDecisionRequest: {
+            approve: boolean;
+            request: components["schemas"]["OAuthAuthorizationRequest"];
+        };
+        OAuthRedirect: {
+            redirect_url: string;
+        };
         OkResponse: {
             ok: boolean;
         };
@@ -1631,6 +1680,10 @@ export type LoginRequest = components['schemas']['LoginRequest'];
 export type MemberRole = components['schemas']['MemberRole'];
 export type MockupKind = components['schemas']['MockupKind'];
 export type MoveTaskRequest = components['schemas']['MoveTaskRequest'];
+export type OAuthAuthorizationRequest = components['schemas']['OAuthAuthorizationRequest'];
+export type OAuthConsent = components['schemas']['OAuthConsent'];
+export type OAuthDecisionRequest = components['schemas']['OAuthDecisionRequest'];
+export type OAuthRedirect = components['schemas']['OAuthRedirect'];
 export type OkResponse = components['schemas']['OkResponse'];
 export type PresenceEvent = components['schemas']['PresenceEvent'];
 export type Project = components['schemas']['Project'];
@@ -2041,6 +2094,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    review_authorization: {
+        parameters: {
+            query?: {
+                response_type?: string;
+                client_id?: string;
+                redirect_uri?: string;
+                code_challenge?: string;
+                code_challenge_method?: string;
+                scope?: string;
+                state?: string;
+                resource?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_authorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthDecisionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
                 };
             };
             /** @description Error */
