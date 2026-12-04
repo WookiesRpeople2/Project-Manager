@@ -9,6 +9,7 @@ export const accountQueries = {
   currentUser: () => $api.queryOptions('get', '/api/auth/me', {}, { staleTime: Infinity }),
   github: () => $api.queryOptions('get', '/api/auth/github'),
   discord: () => $api.queryOptions('get', '/api/auth/discord'),
+  connectedApps: () => $api.queryOptions('get', '/api/oauth/connections'),
 }
 
 export const projectQueries = {

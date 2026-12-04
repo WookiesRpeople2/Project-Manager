@@ -7,7 +7,7 @@ import {
   useNavigate,
   type LinkProps,
 } from '@tanstack/react-router'
-import { LogOut } from 'lucide-react'
+import { LogOut, PlugZap } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 
 import { accountQueries, projectQueries } from '@/shared/api'
@@ -144,6 +144,10 @@ export const AuthedLayout = () => {
             <div className="max-w-56 truncate border-b border-border px-2.5 py-2 text-muted-foreground">
               {user.name}
             </div>
+            <DropdownMenuItem render={<Link to="/account" />}>
+              <PlugZap aria-hidden="true" />
+              Connected apps
+            </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => void signOut()}>
               <LogOut aria-hidden="true" />
               Sign out

@@ -13,6 +13,7 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as GuestRouteImport } from './routes/_guest'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedIndexRouteImport } from './routes/_authed.index'
+import { Route as AuthedAccountRouteImport } from './routes/_authed.account'
 import { Route as GuestLoginRouteImport } from './routes/_guest.login'
 import { Route as GuestRegisterRouteImport } from './routes/_guest.register'
 import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
@@ -40,6 +41,11 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
 const AuthedIndexRoute = AuthedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAccountRoute = AuthedAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => AuthedRoute,
 } as any)
 const GuestLoginRoute = GuestLoginRouteImport.update({
@@ -103,6 +109,7 @@ const AuthedProjectsProjectIdSprintsSprintIdTasksRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/account': typeof AuthedAccountRoute
   '/login': typeof GuestLoginRoute
   '/register': typeof GuestRegisterRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/account': typeof AuthedAccountRoute
   '/login': typeof GuestLoginRoute
   '/register': typeof GuestRegisterRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/_authed': typeof AuthedRouteWithChildren
   '/_guest': typeof GuestRouteWithChildren
   '/verify-email': typeof VerifyEmailRoute
+  '/_authed/account': typeof AuthedAccountRoute
   '/_guest/login': typeof GuestLoginRoute
   '/_guest/register': typeof GuestRegisterRoute
   '/oauth/authorize': typeof OauthAuthorizeRoute
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/verify-email'
+    | '/account'
     | '/login'
     | '/register'
     | '/oauth/authorize'
@@ -164,6 +174,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/verify-email'
+    | '/account'
     | '/login'
     | '/register'
     | '/oauth/authorize'
@@ -179,6 +190,7 @@ export interface FileRouteTypes {
     | '/_authed'
     | '/_guest'
     | '/verify-email'
+    | '/_authed/account'
     | '/_guest/login'
     | '/_guest/register'
     | '/oauth/authorize'
@@ -227,6 +239,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/account': {
+      id: '/_authed/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AuthedAccountRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_guest/login': {
@@ -303,6 +322,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthedRouteChildren {
+  AuthedAccountRoute: typeof AuthedAccountRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedProjectsProjectIdDocumentsRoute: typeof AuthedProjectsProjectIdDocumentsRoute
   AuthedProjectsProjectIdIntegrationsRoute: typeof AuthedProjectsProjectIdIntegrationsRoute
@@ -314,6 +334,7 @@ interface AuthedRouteChildren {
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedAccountRoute: AuthedAccountRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedProjectsProjectIdDocumentsRoute: AuthedProjectsProjectIdDocumentsRoute,
   AuthedProjectsProjectIdIntegrationsRoute:
