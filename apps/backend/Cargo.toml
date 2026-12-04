@@ -5,8 +5,9 @@ edition = "2021"
 default-run = "project_manager"
 
 [dependencies]
-common.workspace = true
+aes-gcm.workspace = true
 anyhow.workspace = true
+askama.workspace = true
 argon2.workspace = true
 async-trait.workspace = true
 aws-config.workspace = true
@@ -26,13 +27,15 @@ httpdate.workspace = true
 printpdf.workspace = true
 pulldown-cmark.workspace = true
 rand.workspace = true
+sea-orm.workspace = true
+sea-orm-migration.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 ring.workspace = true
 sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
@@ -43,8 +46,12 @@ utoipa-axum.workspace = true
 uuid.workspace = true
 zip.workspace = true
 
+[features]
+# In-memory fakes for unit and integration tests.
+testing = []
+
 [dev-dependencies]
 proc-macro2.workspace = true
 syn.workspace = true
 tower.workspace = true
-common = { workspace = true, features = ["testing"] }
+project_manager = { path = ".", features = ["testing"] }

@@ -1,9 +1,9 @@
 //! Multipart request bodies. They are HTTP wire formats, so they live here rather
-//! than in `common::models`.
+//! than in `crate::http::models`.
 
+use crate::http::vocabulary::MockupKind;
 use axum::{body::Bytes, extract::multipart::Field};
 use axum_typed_multipart::{FieldData, TryFromField, TryFromMultipart, TypedMultipartError};
-use common::vocabulary::MockupKind;
 use utoipa::ToSchema;
 use uuid::Uuid;
 

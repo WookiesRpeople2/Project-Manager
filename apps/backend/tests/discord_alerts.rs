@@ -7,12 +7,11 @@ use std::{
 };
 
 use chrono::NaiveDate;
-use common::{
-    models::{DiscordSprintReminder, DiscordStalledTask, SprintEndingEvent},
-    repositories::DiscordNotificationRepository,
-    vocabulary::DiscordTargetKind,
+use project_manager::discord::alerts::{
+    dispatch_sprint_reminders, DiscordDelivery, DiscordNotificationRepository,
+    DiscordSprintReminder, DiscordStalledTask,
 };
-use project_manager::discord::alerts::{dispatch_sprint_reminders, DiscordDelivery};
+use project_manager::http::{models::SprintEndingEvent, vocabulary::DiscordTargetKind};
 use uuid::Uuid;
 
 struct Notifications {

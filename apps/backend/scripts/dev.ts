@@ -4,7 +4,7 @@ import { watch } from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const WATCHED = ['src', 'common', 'Cargo.toml']
+const WATCHED = ['src', 'migrations', 'templates', 'Cargo.toml']
 const DEBOUNCE = 200
 
 const cargo = (...args: string[]): ChildProcess =>

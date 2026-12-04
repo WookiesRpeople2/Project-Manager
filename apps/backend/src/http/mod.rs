@@ -1,13 +1,19 @@
+//! The REST API and the core domain every integration builds on.
+
 pub mod auth;
+pub mod entities;
+pub mod error;
+pub mod events;
 pub mod forms;
-pub mod mcp;
-pub mod oauth;
+pub mod migration;
+pub mod models;
 mod openapi;
 pub mod platform;
 pub mod router;
 mod routes;
 pub mod services;
 pub mod state;
+pub mod vocabulary;
 mod ws;
 
 use std::collections::BTreeMap;
@@ -29,10 +35,7 @@ use utoipa::{
     IntoResponses, ToSchema,
 };
 
-use common::{
-    error::AppError,
-    models::{self, ErrorResponse},
-};
+use self::{error::AppError, models::ErrorResponse};
 
 pub const MAX_UPLOAD_MB: usize = 50;
 pub const MAX_UPLOAD_BYTES: usize = MAX_UPLOAD_MB * 1024 * 1024;
@@ -273,7 +276,7 @@ impl IntoResponse for ApiError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, "forbidden".into()),
             AppError::NotFound => (StatusCode::NOT_FOUND, "not found".into()),
             AppError::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, m),
-            AppError::Sqlx(e) => {
+            AppError::Db(e) => {
                 tracing::error!("db error: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "database error".into())
             }

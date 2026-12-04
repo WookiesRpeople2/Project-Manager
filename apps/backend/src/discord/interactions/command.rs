@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use common::error::{AppError, AppResult};
+use crate::http::error::{AppError, AppResult};
 
 #[derive(Deserialize)]
 pub(super) struct Command {

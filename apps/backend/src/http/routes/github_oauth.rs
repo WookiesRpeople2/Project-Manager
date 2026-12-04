@@ -4,16 +4,16 @@ use chrono::{Duration, Utc};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::Deserialize;
 use utoipa::IntoParams;
-use uuid::Uuid;
 
+use crate::http::{
+    error::AppError,
+    models::{GithubStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
+};
 use crate::{
+    github::account,
     http::auth::AuthUser,
     http::state::{AppState, OAuthPending},
     http::{Json, Query, Redirect},
-};
-use common::{
-    error::AppError,
-    models::{GithubStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
 };
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -23,19 +23,6 @@ pub struct CallbackQuery {
     pub state: Option<String>,
     pub error: Option<String>,
     pub error_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct TokenResponse {
-    access_token: Option<String>,
-    error: Option<String>,
-    error_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GhUser {
-    id: i64,
-    login: String,
 }
 
 fn sanitize_return_to(path: Option<&str>) -> String {
@@ -52,13 +39,7 @@ pub async fn github_status(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> ApiResult<Json<GithubStatus>> {
-    let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT github_login FROM users WHERE id = $1")
-            .bind(user.id)
-            .fetch_optional(&state.db)
-            .await?;
-
-    let login = row.and_then(|r| r.0).filter(|s| !s.is_empty());
+    let login = account::login(&state.db, user.id).await?;
     Ok(Json(GithubStatus {
         connected: login.is_some(),
         login,
@@ -88,17 +69,9 @@ pub async fn github_start(
         },
     );
 
-    let mut url = reqwest::Url::parse("https://github.com/login/oauth/authorize")
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-    url.query_pairs_mut()
-        .append_pair("client_id", &client_id)
-        .append_pair("redirect_uri", &state.github_callback_url)
-        .append_pair("scope", "repo read:user")
-        .append_pair("state", &state_key);
+    let url = account::authorize_url(&client_id, &state.github_callback_url, &state_key)?;
 
-    Ok(Json(StartOAuthResponse {
-        url: url.to_string(),
-    }))
+    Ok(Json(StartOAuthResponse { url }))
 }
 
 #[utoipa::path(
@@ -151,67 +124,16 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> ApiResult<Redire
     }
 
     let (client_id, client_secret) = state.github_oauth_creds()?;
-    let client = reqwest::Client::new();
-    let token_res = client
-        .post("https://github.com/login/oauth/access_token")
-        .header("Accept", "application/json")
-        .header("User-Agent", "project-manager")
-        .json(&serde_json::json!({
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "code": code,
-            "redirect_uri": state.github_callback_url,
-        }))
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    if !token_res.status().is_success() {
-        let body = token_res.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(format!("GitHub token exchange failed: {body}")).into());
-    }
-
-    let token_body: TokenResponse = token_res
-        .json()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    if let Some(err) = token_body.error {
-        let desc = token_body.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc).into());
-    }
-
-    let access_token = token_body
-        .access_token
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| AppError::BadRequest("no access_token from GitHub".into()))?;
-
-    let gh_user: GhUser = client
-        .get("https://api.github.com/user")
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "project-manager")
-        .bearer_auth(&access_token)
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .error_for_status()
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .json()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    sqlx::query(
-        "UPDATE users SET
-            github_id = $2,
-            github_login = $3,
-            github_access_token = $4
-         WHERE id = $1",
+    account::connect(
+        &state.db,
+        account::OAuthApp {
+            client_id: &client_id,
+            client_secret: &client_secret,
+            callback_url: &state.github_callback_url,
+        },
+        &code,
+        pending.user_id,
     )
-    .bind(pending.user_id)
-    .bind(gh_user.id)
-    .bind(&gh_user.login)
-    .bind(&access_token)
-    .execute(&state.db)
     .await?;
 
     let dest = format!(
@@ -232,29 +154,8 @@ pub async fn github_disconnect(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> ApiResult<Json<OkResponse>> {
-    sqlx::query(
-        "UPDATE users SET
-            github_id = NULL,
-            github_login = NULL,
-            github_access_token = NULL
-         WHERE id = $1",
-    )
-    .bind(user.id)
-    .execute(&state.db)
-    .await?;
+    account::disconnect(&state.db, user.id).await?;
     Ok(Json(OkResponse { ok: true }))
-}
-
-pub async fn user_github_token(state: &AppState, user_id: Uuid) -> ApiResult<Option<String>> {
-    let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT github_access_token FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&state.db)
-            .await?;
-    Ok(row
-        .and_then(|r| r.0)
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty()))
 }
 
 fn urlencoding_encode(s: &str) -> String {

@@ -2,18 +2,21 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
-use sqlx::PgPool;
+use sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
-use common::{
-    error::AppError,
-    platform::{discord::DiscordBot, email::EmailClient, secret_box::SecretBox},
-    services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
+use crate::{
+    discord::client::DiscordBot,
+    http::{
+        error::AppError,
+        platform::{email::EmailClient, secret_box::SecretBox},
+        services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
+    },
 };
 
-use crate::http::{
-    platform::files::ObjectStore,
-    services::{alert_settings::AlertSettings, oauth::OAuth},
+use crate::{
+    http::{platform::files::ObjectStore, services::alert_settings::AlertSettings},
+    mcp::oauth::service::OAuth,
 };
 
 #[derive(Clone)]
@@ -25,7 +28,7 @@ pub struct OAuthPending {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: PgPool,
+    pub db: DatabaseConnection,
     pub alert_settings: AlertSettings,
     pub jwt_secret: String,
     pub frontend_origin: String,
@@ -41,7 +44,7 @@ pub struct AppState {
     pub integrations_secrets: Option<SecretBox>,
     pub oauth_states: Arc<DashMap<String, OAuthPending>>,
     pub store: ObjectStore,
-    pub events: common::events::ProjectEvents,
+    pub events: crate::http::events::ProjectEvents,
     pub tasks: Tasks,
     pub projects: Projects,
     pub features: Features,

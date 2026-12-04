@@ -13,7 +13,10 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use common::{error::AppError, platform::discord::DiscordBot, services::tasks::Tasks};
+use crate::{
+    discord::client::DiscordBot,
+    http::{error::AppError, services::tasks::Tasks},
+};
 
 use self::{
     autocomplete::task_choices,
@@ -121,7 +124,7 @@ async fn interact(
             .await
             {
                 Ok(Ok(choices)) => choices,
-                Ok(Err(error @ (AppError::Sqlx(_) | AppError::Internal(_)))) => {
+                Ok(Err(error @ (AppError::Db(_) | AppError::Internal(_)))) => {
                     tracing::warn!("Discord task autocomplete failed: {error}");
                     Vec::new()
                 }
@@ -215,7 +218,9 @@ mod tests {
         let response = interact(
             State(DiscordState {
                 tasks: Tasks::closed(),
-                discord: Some(common::platform::discord::DiscordBot::with_interactions_key(key)),
+                discord: Some(crate::discord::client::DiscordBot::with_interactions_key(
+                    key,
+                )),
             }),
             headers,
             body.into(),

@@ -3,12 +3,85 @@
 
 use std::future::Future;
 
-use common::{
-    models::{DiscordSprintReminder, DiscordStalledTask},
-    repositories::DiscordNotificationRepository,
-    services::notifications::{board_url, stalled_task_age, worker::POLL_INTERVAL},
+use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
+use uuid::Uuid;
+
+use crate::http::{
+    models::{SprintEndingEvent, StalledTaskEvent},
+    services::notifications::{
+        board_url, claim, due_events_sql, stalled_task_age, worker::POLL_INTERVAL,
+        SPRINTS_ENDING_TOMORROW, STALLED_TASKS,
+    },
     vocabulary::DiscordTargetKind,
 };
+
+/// A sprint ending tomorrow, paired with one Discord destination to remind.
+#[derive(Debug, FromQueryResult)]
+pub struct DiscordSprintReminder {
+    #[sea_orm(nested)]
+    pub event: SprintEndingEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+/// A stalled task, paired with one Discord destination to alert.
+#[derive(Debug, FromQueryResult)]
+pub struct DiscordStalledTask {
+    #[sea_orm(nested)]
+    pub event: StalledTaskEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+/// What Discord alert delivery needs from storage. The database implements it; tests
+/// swap in fakes.
+#[async_trait::async_trait]
+pub trait DiscordNotificationRepository: Send + Sync {
+    async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>>;
+    async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>>;
+    /// Records that the alert `dedupe_key` was sent; false when it already was.
+    async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool>;
+}
+
+const DESTINATION: &str = "d.id AS destination_id, d.kind AS target_kind, d.channel_id, d.user_id";
+const DESTINATIONS: &str = "JOIN project_discord_destinations d ON d.project_id = p.id";
+
+#[async_trait::async_trait]
+impl DiscordNotificationRepository for DatabaseConnection {
+    async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>> {
+        let sql = due_events_sql(
+            SPRINTS_ENDING_TOMORROW,
+            DESTINATION,
+            DESTINATIONS,
+            "discord_enabled",
+        );
+        Ok(
+            DiscordSprintReminder::find_by_statement(Statement::from_string(
+                DbBackend::Postgres,
+                sql,
+            ))
+            .all(self)
+            .await?,
+        )
+    }
+
+    async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>> {
+        let sql = due_events_sql(STALLED_TASKS, DESTINATION, DESTINATIONS, "discord_enabled");
+        Ok(
+            DiscordStalledTask::find_by_statement(Statement::from_string(DbBackend::Postgres, sql))
+                .all(self)
+                .await?,
+        )
+    }
+
+    async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool> {
+        Ok(claim(self, kind, dedupe_key).await?)
+    }
+}
 
 pub trait DiscordDelivery: Sync {
     fn resolve_channel_id(

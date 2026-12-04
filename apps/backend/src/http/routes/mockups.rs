@@ -1,29 +1,31 @@
 use crate::http::forms::UploadMockupForm;
 use crate::http::ApiResult;
 use axum::extract::{Path, State};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+};
 use uuid::Uuid;
 
 use crate::http::platform::files;
-use crate::{
-    http::auth::{require_member, AuthUser},
-    http::state::AppState,
-    http::{Form, Json},
-};
-use common::{
+use crate::http::{
+    entities::{task_mockups, tasks},
     error::AppError,
     events::ProjectEvent,
     models::{CreateIframeMockupRequest, OkResponse, TaskMockup},
     vocabulary::MockupKind,
 };
+use crate::{
+    http::auth::{require_member, AuthUser},
+    http::state::AppState,
+    http::{Form, Json},
+};
 
 async fn ensure_task(state: &AppState, project_id: Uuid, task_id: Uuid) -> ApiResult<()> {
-    let found: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM tasks WHERE id = $1 AND project_id = $2")
-            .bind(task_id)
-            .bind(project_id)
-            .fetch_optional(&state.db)
-            .await?;
-    if found.is_none() {
+    let found = tasks::Entity::find_by_id(task_id)
+        .filter(tasks::Column::ProjectId.eq(project_id))
+        .count(&state.db)
+        .await?;
+    if found == 0 {
         return Err(AppError::NotFound.into());
     }
     Ok(())
@@ -41,13 +43,14 @@ pub async fn list_mockups(
 ) -> ApiResult<Json<Vec<TaskMockup>>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
-    let items = sqlx::query_as::<_, TaskMockup>(
-        "SELECT id, task_id, kind, title, url, file_path, mime, created_at
-         FROM task_mockups WHERE task_id = $1 ORDER BY created_at",
-    )
-    .bind(task_id)
-    .fetch_all(&state.db)
-    .await?;
+    let items: Vec<TaskMockup> = task_mockups::Entity::find()
+        .filter(task_mockups::Column::TaskId.eq(task_id))
+        .order_by_asc(task_mockups::Column::CreatedAt)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(TaskMockup::from)
+        .collect();
     Ok(Json(items))
 }
 
@@ -72,15 +75,17 @@ pub async fn create_iframe_mockup(
         .unwrap_or_else(|| "Embed".into())
         .trim()
         .to_string();
-    let item = sqlx::query_as::<_, TaskMockup>(
-        "INSERT INTO task_mockups (task_id, kind, title, url) VALUES ($1, 'iframe', $2, $3)
-         RETURNING id, task_id, kind, title, url, file_path, mime, created_at",
-    )
-    .bind(task_id)
-    .bind(title)
-    .bind(body.url.trim())
-    .fetch_one(&state.db)
-    .await?;
+    let item = TaskMockup::from(
+        task_mockups::ActiveModel {
+            task_id: Set(task_id),
+            kind: Set(MockupKind::Iframe),
+            title: Set(title.to_owned()),
+            url: Set(Some(body.url.trim().to_owned())),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await?,
+    );
 
     state.events.broadcast(
         project_id,
@@ -126,18 +131,18 @@ pub async fn upload_mockup(
         .to_string();
     let key = files::save_upload(&state.store, project_id, &filename, &data, &mime).await?;
 
-    let item = sqlx::query_as::<_, TaskMockup>(
-        "INSERT INTO task_mockups (task_id, kind, title, file_path, mime)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, task_id, kind, title, url, file_path, mime, created_at",
-    )
-    .bind(task_id)
-    .bind(kind)
-    .bind(title.trim())
-    .bind(&key)
-    .bind(&mime)
-    .fetch_one(&state.db)
-    .await?;
+    let item = TaskMockup::from(
+        task_mockups::ActiveModel {
+            task_id: Set(task_id),
+            kind: Set(kind),
+            title: Set(title.trim().to_owned()),
+            file_path: Set(Some(key.clone())),
+            mime: Set(Some(mime.clone())),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await?,
+    );
 
     state.events.broadcast(
         project_id,
@@ -161,12 +166,12 @@ pub async fn delete_mockup(
 ) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
-    let res = sqlx::query("DELETE FROM task_mockups WHERE id = $1 AND task_id = $2")
-        .bind(mockup_id)
-        .bind(task_id)
-        .execute(&state.db)
+    let res = task_mockups::Entity::delete_many()
+        .filter(task_mockups::Column::Id.eq(mockup_id))
+        .filter(task_mockups::Column::TaskId.eq(task_id))
+        .exec(&state.db)
         .await?;
-    if res.rows_affected() == 0 {
+    if res.rows_affected == 0 {
         return Err(AppError::NotFound.into());
     }
     state.events.broadcast(

@@ -2,8 +2,10 @@ use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
+use crate::http::models::{
+    CreateTaskRequest, MoveTaskRequest, OkResponse, Task, UpdateTaskRequest,
+};
 use crate::{http::auth::AuthUser, http::state::AppState, http::Json};
-use common::models::{CreateTaskRequest, MoveTaskRequest, OkResponse, Task, UpdateTaskRequest};
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/tasks", tag = "tasks")]
 pub async fn create_task(

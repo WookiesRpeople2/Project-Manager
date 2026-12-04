@@ -6,8 +6,8 @@ use std::sync::{
 };
 
 use chrono::{Duration, Utc};
-use common::models::OAuthAuthorizationRequest;
-use project_manager::http::services::oauth::{
+use project_manager::http::models::OAuthAuthorizationRequest;
+use project_manager::mcp::oauth::service::{
     ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
 };
 use support::{

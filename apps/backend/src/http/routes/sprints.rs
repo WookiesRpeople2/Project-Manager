@@ -1,69 +1,100 @@
 use crate::http::ApiResult;
 use axum::extract::{Path, State};
-use sqlx::{Postgres, Transaction};
+use chrono::{Days, NaiveDate};
+use sea_orm::{
+    sea_query::{Expr, LockType},
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, IntoActiveModel,
+    PaginatorTrait, QueryFilter, QuerySelect, Set, Statement, TransactionTrait,
+};
 use uuid::Uuid;
 
-use crate::{
-    http::auth::{require_member, AuthUser},
-    http::state::AppState,
-    http::Json,
-};
-use common::{
+use crate::http::{
+    entities::{projects, sprint_objectives, sprints},
     error::AppError,
     events::ProjectEvent,
     models::{
         CreateObjectiveRequest, CreateSprintRequest, OkResponse, Sprint, SprintAutomation,
         SprintDetail, SprintObjective, UpdateObjectiveRequest, UpdateSprintRequest,
     },
-    repositories::{load_detail, load_objectives, lock_sprint_schedule, SPRINT_COLS},
+    services::sprints::{load_detail, load_objectives, lock_schedule},
     vocabulary::{MemberRole, SprintStatus},
+};
+use crate::{
+    http::auth::{require_member, AuthUser},
+    http::state::AppState,
+    http::Json,
 };
 
 async fn lock_sprint_status(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &impl ConnectionTrait,
     project_id: Uuid,
     sprint_id: Uuid,
 ) -> ApiResult<SprintStatus> {
-    sqlx::query_scalar("SELECT status FROM sprints WHERE id = $1 AND project_id = $2 FOR UPDATE")
-        .bind(sprint_id)
-        .bind(project_id)
-        .fetch_optional(&mut **tx)
+    sprints::Entity::find_by_id(sprint_id)
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .lock(LockType::Update)
+        .one(db)
         .await?
+        .map(|sprint| sprint.status)
         .ok_or(AppError::NotFound.into())
 }
 
+/// The database's current date, which the sprint schedule is measured in.
+async fn current_date(db: &impl ConnectionTrait) -> ApiResult<NaiveDate> {
+    let row = db
+        .query_one_raw(Statement::from_string(
+            DbBackend::Postgres,
+            "SELECT CURRENT_DATE AS today",
+        ))
+        .await?
+        .ok_or_else(|| AppError::Internal("no current date".into()))?;
+    Ok(row.try_get("", "today")?)
+}
+
+/// Plans the sprint after the active one when automation is on and none is planned yet.
 async fn plan_next_sprint(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &impl ConnectionTrait,
     project_id: Uuid,
     duration_days: i32,
 ) -> ApiResult<Option<SprintDetail>> {
     if duration_days == 0 {
         return Ok(None);
     }
-
-    let sprint = sqlx::query_as::<_, Sprint>(&format!(
-        "WITH schedule AS (
-            SELECT GREATEST(
-                CURRENT_DATE,
-                MAX(COALESCE(ends_on + 1, starts_on + $2, CURRENT_DATE + $2))
-                    FILTER (WHERE status = 'active')
-            ) AS start_date
-            FROM sprints WHERE project_id = $1
-            HAVING COUNT(*) FILTER (WHERE status = 'planned') = 0
-         )
-         INSERT INTO sprints (project_id, name, starts_on, ends_on)
-         SELECT $1, 'Sprint ' || to_char(start_date, 'YYYY-MM-DD'),
-                start_date, start_date + ($2 - 1)
-         FROM schedule
-         RETURNING {SPRINT_COLS}"
-    ))
-    .bind(project_id)
-    .bind(duration_days)
-    .fetch_optional(&mut **tx)
+    let planned = sprints::Entity::find()
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .filter(sprints::Column::Status.eq(SprintStatus::Planned))
+        .count(db)
+        .await?;
+    if planned > 0 {
+        return Ok(None);
+    }
+    let today = current_date(db).await?;
+    let duration = Days::new(duration_days as u64);
+    let active = sprints::Entity::find()
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .filter(sprints::Column::Status.eq(SprintStatus::Active))
+        .all(db)
+        .await?;
+    let start = active
+        .iter()
+        .map(|sprint| match (sprint.ends_on, sprint.starts_on) {
+            (Some(ends_on), _) => ends_on + Days::new(1),
+            (None, Some(starts_on)) => starts_on + duration,
+            (None, None) => today + duration,
+        })
+        .max()
+        .map_or(today, |start| start.max(today));
+    let sprint = sprints::ActiveModel {
+        project_id: Set(project_id),
+        name: Set(format!("Sprint {}", start.format("%Y-%m-%d"))),
+        starts_on: Set(Some(start)),
+        ends_on: Set(Some(start + Days::new(duration_days as u64 - 1))),
+        ..Default::default()
+    }
+    .insert(db)
     .await?;
-
-    Ok(sprint.map(|sprint| SprintDetail {
-        sprint,
+    Ok(Some(SprintDetail {
+        sprint: sprint.into(),
         objectives: Vec::new(),
     }))
 }
@@ -79,11 +110,13 @@ pub async fn get_sprint_automation(
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<SprintAutomation>> {
     require_member(&state, project_id, user.id).await?;
-    let duration_days =
-        sqlx::query_scalar("SELECT sprint_duration_days FROM projects WHERE id = $1")
-            .bind(project_id)
-            .fetch_one(&state.db)
-            .await?;
+    let duration_days = projects::Entity::find_by_id(project_id)
+        .select_only()
+        .column(projects::Column::SprintDurationDays)
+        .into_tuple()
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
     Ok(Json(SprintAutomation { duration_days }))
 }
 
@@ -107,13 +140,16 @@ pub async fn save_sprint_automation(
         );
     }
 
-    let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE projects SET sprint_duration_days = $2 WHERE id = $1")
-        .bind(project_id)
-        .bind(settings.duration_days)
-        .execute(&mut *tx)
+    let tx = state.db.begin().await?;
+    projects::Entity::update_many()
+        .col_expr(
+            projects::Column::SprintDurationDays,
+            Expr::value(settings.duration_days),
+        )
+        .filter(projects::Column::Id.eq(project_id))
+        .exec(&tx)
         .await?;
-    let planned = plan_next_sprint(&mut tx, project_id, settings.duration_days).await?;
+    let planned = plan_next_sprint(&tx, project_id, settings.duration_days).await?;
     tx.commit().await?;
     if let Some(sprint) = planned {
         state
@@ -197,18 +233,18 @@ pub async fn update_sprint(
         }
     }
 
-    sqlx::query(
-        "UPDATE sprints SET name = $3, goal = $4, starts_on = $5, ends_on = $6
-         WHERE id = $1 AND project_id = $2",
-    )
-    .bind(sprint_id)
-    .bind(project_id)
-    .bind(name)
-    .bind(goal)
-    .bind(starts_on)
-    .bind(ends_on)
-    .execute(&state.db)
-    .await?;
+    sprints::Entity::update_many()
+        .set(sprints::ActiveModel {
+            name: Set(name),
+            goal: Set(goal),
+            starts_on: Set(starts_on),
+            ends_on: Set(ends_on),
+            ..Default::default()
+        })
+        .filter(sprints::Column::Id.eq(sprint_id))
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .exec(&state.db)
+        .await?;
 
     let detail = load_detail(&state.db, project_id, sprint_id).await?;
     state.events.broadcast(
@@ -231,17 +267,13 @@ pub async fn delete_sprint(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let mut tx = state.db.begin().await?;
-    lock_sprint_schedule(&mut tx, project_id).await?;
-    let status = lock_sprint_status(&mut tx, project_id, sprint_id).await?;
+    let tx = state.db.begin().await?;
+    lock_schedule(&tx, project_id).await?;
+    let status = lock_sprint_status(&tx, project_id, sprint_id).await?;
     if status == SprintStatus::Active {
         return Err(AppError::BadRequest("end the active sprint before deleting".into()).into());
     }
-    sqlx::query("DELETE FROM sprints WHERE id = $1 AND project_id = $2")
-        .bind(sprint_id)
-        .bind(project_id)
-        .execute(&mut *tx)
-        .await?;
+    sprints::Entity::delete_by_id(sprint_id).exec(&tx).await?;
     tx.commit().await?;
     state
         .events
@@ -260,34 +292,35 @@ pub async fn start_sprint(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
-    let mut tx = state.db.begin().await?;
-    let duration_days = lock_sprint_schedule(&mut tx, project_id).await?;
-    let status = lock_sprint_status(&mut tx, project_id, sprint_id).await?;
+    let tx = state.db.begin().await?;
+    let duration_days = lock_schedule(&tx, project_id).await?;
+    let status = lock_sprint_status(&tx, project_id, sprint_id).await?;
     if status != SprintStatus::Planned {
         return Err(AppError::BadRequest("only planned sprints can be started".into()).into());
     }
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id = $1 AND status = 'active')",
-    )
-    .bind(project_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if active {
+    let active = sprints::Entity::find()
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .filter(sprints::Column::Status.eq(SprintStatus::Active))
+        .count(&tx)
+        .await?;
+    if active > 0 {
         return Err(
             AppError::BadRequest("another sprint is already active — end it first".into()).into(),
         );
     }
 
-    sqlx::query(
-        "UPDATE sprints SET status = 'active', started_at = NOW(),
-            starts_on = COALESCE(starts_on, CURRENT_DATE)
-         WHERE id = $1 AND project_id = $2",
-    )
-    .bind(sprint_id)
-    .bind(project_id)
-    .execute(&mut *tx)
-    .await?;
-    let planned = plan_next_sprint(&mut tx, project_id, duration_days).await?;
+    sprints::Entity::update_many()
+        .col_expr(sprints::Column::Status, Expr::value(SprintStatus::Active))
+        .col_expr(sprints::Column::StartedAt, Expr::current_timestamp())
+        .col_expr(
+            sprints::Column::StartsOn,
+            Expr::cust("COALESCE(starts_on, CURRENT_DATE)"),
+        )
+        .filter(sprints::Column::Id.eq(sprint_id))
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .exec(&tx)
+        .await?;
+    let planned = plan_next_sprint(&tx, project_id, duration_days).await?;
     tx.commit().await?;
     if let Some(sprint) = planned {
         state
@@ -316,22 +349,31 @@ pub async fn end_sprint(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SprintDetail>> {
     require_member(&state, project_id, user.id).await?;
-    let mut tx = state.db.begin().await?;
-    let duration_days = lock_sprint_schedule(&mut tx, project_id).await?;
-    if lock_sprint_status(&mut tx, project_id, sprint_id).await? != SprintStatus::Active {
+    let tx = state.db.begin().await?;
+    let duration_days = lock_schedule(&tx, project_id).await?;
+    if lock_sprint_status(&tx, project_id, sprint_id).await? != SprintStatus::Active {
         return Err(AppError::BadRequest("only the active sprint can be ended".into()).into());
     }
-    let sprint = sqlx::query_as::<_, Sprint>(&format!(
-        "UPDATE sprints SET status = 'completed', ended_at = NOW(),
-            ends_on = COALESCE(ends_on, CURRENT_DATE)
-         WHERE id = $1 AND project_id = $2 AND status = 'active'
-         RETURNING {SPRINT_COLS}"
-    ))
-    .bind(sprint_id)
-    .bind(project_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let planned = plan_next_sprint(&mut tx, project_id, duration_days).await?;
+    let sprint = sprints::Entity::update_many()
+        .col_expr(
+            sprints::Column::Status,
+            Expr::value(SprintStatus::Completed),
+        )
+        .col_expr(sprints::Column::EndedAt, Expr::current_timestamp())
+        .col_expr(
+            sprints::Column::EndsOn,
+            Expr::cust("COALESCE(ends_on, CURRENT_DATE)"),
+        )
+        .filter(sprints::Column::Id.eq(sprint_id))
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .filter(sprints::Column::Status.eq(SprintStatus::Active))
+        .exec_with_returning(&tx)
+        .await?
+        .into_iter()
+        .next()
+        .map(Sprint::from)
+        .ok_or(AppError::NotFound)?;
+    let planned = plan_next_sprint(&tx, project_id, duration_days).await?;
     tx.commit().await?;
     let objectives = load_objectives(&state.db, sprint_id).await?;
     let detail = SprintDetail { sprint, objectives };
@@ -385,15 +427,11 @@ pub async fn update_objective(
         return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
     }
 
-    let existing = sqlx::query_as::<_, SprintObjective>(
-        "SELECT id, sprint_id, title, done, position, created_at
-         FROM sprint_objectives WHERE id = $1 AND sprint_id = $2",
-    )
-    .bind(objective_id)
-    .bind(sprint_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let existing = sprint_objectives::Entity::find_by_id(objective_id)
+        .filter(sprint_objectives::Column::SprintId.eq(sprint_id))
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
 
     let title = body
         .title
@@ -401,22 +439,15 @@ pub async fn update_objective(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .unwrap_or(existing.title);
+        .unwrap_or_else(|| existing.title.clone());
     let done = body.done.unwrap_or(existing.done);
     let position = body.position.unwrap_or(existing.position);
 
-    let obj = sqlx::query_as::<_, SprintObjective>(
-        "UPDATE sprint_objectives SET title = $3, done = $4, position = $5
-         WHERE id = $1 AND sprint_id = $2
-         RETURNING id, sprint_id, title, done, position, created_at",
-    )
-    .bind(objective_id)
-    .bind(sprint_id)
-    .bind(title)
-    .bind(done)
-    .bind(position)
-    .fetch_one(&state.db)
-    .await?;
+    let mut objective = existing.into_active_model();
+    objective.title = Set(title);
+    objective.done = Set(done);
+    objective.position = Set(position);
+    let obj = SprintObjective::from(objective.update(&state.db).await?);
 
     state.events.broadcast(
         project_id,
@@ -443,12 +474,12 @@ pub async fn delete_objective(
     if sprint.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
     }
-    let res = sqlx::query("DELETE FROM sprint_objectives WHERE id = $1 AND sprint_id = $2")
-        .bind(objective_id)
-        .bind(sprint_id)
-        .execute(&state.db)
+    let res = sprint_objectives::Entity::delete_many()
+        .filter(sprint_objectives::Column::Id.eq(objective_id))
+        .filter(sprint_objectives::Column::SprintId.eq(sprint_id))
+        .exec(&state.db)
         .await?;
-    if res.rows_affected() == 0 {
+    if res.rows_affected == 0 {
         return Err(AppError::NotFound.into());
     }
     state.events.broadcast(

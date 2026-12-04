@@ -2,20 +2,20 @@ use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
-use crate::{
-    http::auth::AuthUser,
-    http::state::AppState,
-    http::{Json, Query},
-};
-use common::{
+use crate::http::{
     error::AppError,
     models::{
         ConnectedApp, OAuthAuthorizationRequest, OAuthConsent, OAuthDecisionRequest, OAuthRedirect,
         OkResponse,
     },
 };
+use crate::{
+    http::auth::AuthUser,
+    http::state::AppState,
+    http::{Json, Query},
+};
 
-use crate::http::services::oauth::InvalidAuthorization;
+use crate::mcp::oauth::service::InvalidAuthorization;
 
 fn shown(InvalidAuthorization(message): InvalidAuthorization) -> AppError {
     AppError::BadRequest(message)

@@ -1,33 +1,64 @@
 #![allow(dead_code)]
 
-pub use common::testing::*;
+pub use project_manager::mcp::oauth::testing::*;
 
 use std::sync::Arc;
 
-use common::{
-    repositories::{
-        FeatureRepository, PgAlertSettingsRepository, PgTaskRepository, ProjectRepository,
-        SprintRepository,
+use project_manager::{
+    http::{
+        entities::users,
+        migration,
+        platform::files::ObjectStore,
+        services::{
+            alert_settings::AlertSettings, features::Features, projects::Projects,
+            sprints::Sprints, tasks::Tasks,
+        },
+        state::AppState,
     },
-    services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
+    mcp::oauth::service::OAuth,
 };
-use project_manager::http::{
-    platform::files::ObjectStore,
-    services::{alert_settings::AlertSettings, oauth::OAuth},
-    state::AppState,
-};
+use sea_orm::{ActiveModelTrait, Database, DatabaseConnection, Set};
+use tokio::sync::OnceCell;
+use uuid::Uuid;
 
 pub const JWT_SECRET: &str = "test";
 
+static MIGRATED: OnceCell<()> = OnceCell::const_new();
+
+/// The Postgres database `DATABASE_URL` names, migrated by the first test to ask.
+pub async fn database() -> DatabaseConnection {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+    let db = Database::connect(&url).await.unwrap();
+    MIGRATED
+        .get_or_init(|| async { migration::run(&db).await.unwrap() })
+        .await;
+    db
+}
+
+/// Inserts a user with a unique email.
+pub async fn user(db: &DatabaseConnection, name: &str) -> Uuid {
+    users::ActiveModel {
+        email: Set(format!("{}@example.com", Uuid::new_v4())),
+        password_hash: Set(String::new()),
+        name: Set(name.into()),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .unwrap()
+    .id
+}
+
+/// App state whose database and object store are never reached.
 pub fn offline_state(oauth: OAuth) -> AppState {
-    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
+    let db = DatabaseConnection::default();
     AppState {
-        tasks: Tasks::new(PgTaskRepository::new(db.clone()), Default::default()),
+        tasks: Tasks::new(db.clone(), Default::default()),
         events: Default::default(),
-        projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
-        features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
-        sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
-        alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
+        projects: Projects::new(db.clone(), Default::default()),
+        features: Features::new(db.clone(), Default::default()),
+        sprints: Sprints::new(db.clone(), Default::default()),
+        alert_settings: AlertSettings::new(db.clone()),
         oauth,
         db,
         jwt_secret: JWT_SECRET.into(),
@@ -59,12 +90,9 @@ pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
 pub async fn connect(
     oauth: &OAuth,
     user: uuid::Uuid,
-) -> (
-    String,
-    project_manager::http::services::oauth::TokenResponse,
-) {
-    use common::models::OAuthAuthorizationRequest;
-    use project_manager::http::services::oauth::{ClientRegistration, TokenRequest};
+) -> (String, project_manager::mcp::oauth::service::TokenResponse) {
+    use project_manager::http::models::OAuthAuthorizationRequest;
+    use project_manager::mcp::oauth::service::{ClientRegistration, TokenRequest};
     let client = oauth
         .register(ClientRegistration {
             client_name: Some("Test".into()),

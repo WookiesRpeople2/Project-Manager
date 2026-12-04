@@ -21,25 +21,36 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
 
 ## Backend changes
 
-- The backend is a modular monolith of two crates. `apps/backend/common` holds
-  what both entry points share: models, services (policy), repositories (SQL),
-  and platform (migrations and the email and Discord clients). `apps/backend`
-  holds the entry points, `src/http` and `src/discord`, which use `common` and
-  never each other. Code only one entry point uses lives in that entry point:
-  HTTP-only services and clients (OAuth, alert settings, GitHub, files) in
-  `src/http/services` and `src/http/platform`, MCP in `src/http/mcp`, and
-  Discord alert delivery in `src/discord/alerts.rs`. `common` must not depend
-  on axum.
-- Keep startup wiring in `apps/backend/src/main.rs`. Email notification
-  scheduling lives in `apps/backend/common/src/services/notifications/worker.rs`
-  and Discord alert scheduling in `apps/backend/src/discord/alerts.rs`.
-- Declare every repository with `repository!` in
-  `apps/backend/common/src/repositories.rs` (the macro is in
-  `common/src/macros.rs`): one SQL statement per method, no hand-written struct
-  or binds. Declare a `pub trait` in the macro when a service needs a fake in
-  tests, or use `impl { .. }` for plain methods. Entry points never declare
-  repositories. Postgres tests are `#[ignore]`d; run them with
-  `DATABASE_URL=… cargo test --workspace -- --ignored`.
+- The backend is one crate, a modular monolith with the top-level modules
+  `http`, `discord`, `github` and `mcp`; the README's "Top-level modules" says
+  what qualifies. `src/http` owns the core: SeaORM entities (`entities`),
+  migrations (`migration`), models, vocabulary, services (policy) and platform
+  (email, files, secrets), plus the REST surface (`routes`, `router`, `state`).
+  Each integration holds all its own logic (client, OAuth, storage rules,
+  routes or workers it serves itself), uses the `http` core, and never uses
+  another integration or the REST surface. The core never imports an
+  integration. Core services and entities must not depend on axum.
+- Keep startup wiring in `apps/backend/src/main.rs` and route composition in
+  `apps/backend/src/app.rs`. Email notification scheduling lives in
+  `apps/backend/src/http/services/notifications/worker.rs` and Discord alert
+  scheduling in `apps/backend/src/discord/alerts.rs`.
+- Every query goes through SeaORM; there is no hand-written repository layer
+  or direct sqlx. Query entities from the service or integration that owns the
+  rule. When a service needs a fake in tests, declare a `pub trait` next to it
+  and implement it for `DatabaseConnection` (see `TaskRepository` and
+  `OAuthRepository`). Use row locks (`.lock(..)`) inside a transaction where
+  ordering matters.
+- Add a migration as `apps/backend/migrations/NNN_name.sql` and list it in
+  `sql_migrations!` in `apps/backend/src/http/migration/mod.rs`; it runs through
+  sea-orm-migration at startup. Then regenerate the entities against a migrated
+  database with `sea-orm-cli generate entity -u $DATABASE_URL -o
+  apps/backend/src/http/entities --with-serde none --ignore-tables
+  seaql_migrations,schema_migrations` (sea-orm-cli needs the `sqlx-postgres`
+  feature). Then point vocabulary columns back at their enums in
+  `http/vocabulary.rs`, `tasks.spec` at `TaskSpec`, and restore the helpers at
+  the end of `entities/mod.rs`.
+- Postgres tests are `#[ignore]`d; run them with
+  `DATABASE_URL=… cargo test --workspace -- --include-ignored`.
 - Return `ApiResult` from HTTP handlers. `?` turns an `AppError` into `ApiError`,
   which maps it to a status code.
 - When changing a dependency boundary, update `RULES` in

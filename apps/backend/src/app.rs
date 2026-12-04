@@ -1,5 +1,5 @@
-//! Composes the entry points, `http` (the REST API, OAuth and MCP) and `discord`,
-//! over the `common` services into one server.
+//! Composes the top-level modules into one server: the `http` REST API, then the
+//! routes the `mcp` and `discord` integrations serve themselves.
 
 use axum::{
     http::{header::WWW_AUTHENTICATE, HeaderName, HeaderValue},
@@ -9,8 +9,8 @@ use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 use crate::{
     discord,
-    http::mcp::{self, McpState},
-    http::{oauth, router, state::AppState},
+    http::{router, state::AppState},
+    mcp::{self, oauth, McpState},
 };
 
 pub fn router(state: AppState) -> Router {

@@ -1,33 +1,27 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use dashmap::DashMap;
-use sqlx::postgres::PgPoolOptions;
+use sea_orm::{ConnectOptions, Database};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use common::{
-    events::ProjectEvents,
-    platform::{discord::DiscordBot, email::EmailClient, migrations, secret_box::SecretBox},
-    repositories::{
-        FeatureRepository, PgAlertSettingsRepository, PgDiscordNotificationRepository,
-        PgNotificationRepository, PgOAuthRepository, PgTaskRepository, ProjectRepository,
-        SprintRepository,
-    },
-    services::{
-        features::Features,
-        notifications::{email::EmailChannel, worker},
-        projects::Projects,
-        sprints::Sprints,
-        tasks::Tasks,
-    },
-};
 use project_manager::{
     app,
-    discord::{self, DiscordChannel},
+    discord::{self, client::DiscordBot, DiscordChannel},
     http::{
-        platform::files::ObjectStore,
-        services::{alert_settings::AlertSettings, oauth::OAuth},
+        events::ProjectEvents,
+        migration,
+        platform::{email::EmailClient, files::ObjectStore, secret_box::SecretBox},
+        services::{
+            alert_settings::AlertSettings,
+            features::Features,
+            notifications::{email::EmailChannel, worker},
+            projects::Projects,
+            sprints::Sprints,
+            tasks::Tasks,
+        },
         state::AppState,
     },
+    mcp::oauth::service::OAuth,
 };
 
 #[tokio::main]
@@ -36,7 +30,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                "project_manager=debug,common=debug,tower_http=info,sqlx=warn".into()
+                "project_manager=debug,tower_http=info,sqlx=warn,sea_orm=warn".into()
             }),
         )
         .with(tracing_subscriber::fmt::layer())
@@ -88,36 +82,32 @@ async fn main() -> anyhow::Result<()> {
 
     let store = ObjectStore::from_env().await?;
 
-    let db = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&database_url)
-        .await?;
+    let mut options = ConnectOptions::new(database_url);
+    options.max_connections(10).sqlx_logging(false);
+    let db = Database::connect(options).await?;
 
-    migrations::run(&db).await?;
+    migration::run(&db).await?;
 
     if let Some(email) = email.clone() {
-        worker::spawn(
-            PgNotificationRepository::new(db.clone()),
-            EmailChannel::new(email, origin.clone()),
-        );
+        worker::spawn(db.clone(), EmailChannel::new(email, origin.clone()));
     }
     if let Some((bot, secrets)) = discord.clone().zip(integrations_secrets.clone()) {
         discord::alerts::spawn(
-            PgDiscordNotificationRepository::new(db.clone()),
+            db.clone(),
             DiscordChannel::new(bot, secrets),
             origin.clone(),
         );
     }
 
     let events = ProjectEvents::default();
-    let tasks = Tasks::new(PgTaskRepository::new(db.clone()), events.clone());
-    let projects = Projects::new(ProjectRepository::new(db.clone()), events.clone());
-    let features = Features::new(FeatureRepository::new(db.clone()), events.clone());
-    let sprints = Sprints::new(SprintRepository::new(db.clone()), events.clone());
-    let oauth = OAuth::new(PgOAuthRepository::new(db.clone()), &origin);
+    let tasks = Tasks::new(db.clone(), events.clone());
+    let projects = Projects::new(db.clone(), events.clone());
+    let features = Features::new(db.clone(), events.clone());
+    let sprints = Sprints::new(db.clone(), events.clone());
+    let oauth = OAuth::new(db.clone(), &origin);
     oauth.clone().spawn_cleanup();
     discord::register_commands(discord.as_ref());
-    let alert_settings = AlertSettings::new(PgAlertSettingsRepository::new(db.clone()));
+    let alert_settings = AlertSettings::new(db.clone());
     let state = AppState {
         events,
         tasks,

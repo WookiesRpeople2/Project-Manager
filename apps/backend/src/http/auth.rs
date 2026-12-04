@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::http::state::AppState;
-use common::{error::AppError, vocabulary::MemberRole};
+use crate::http::{error::AppError, vocabulary::MemberRole};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {

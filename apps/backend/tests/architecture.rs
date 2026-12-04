@@ -4,28 +4,73 @@ use proc_macro2::{TokenStream, TokenTree};
 use syn::{ext::IdentExt, visit::Visit, UseTree};
 
 // Each row names a module (a directory or file, relative to apps/backend) and the
-// path prefixes its files may not use. `crate::` is the crate the module belongs
-// to: `common/src` is the shared domain crate, `src` the entry-point crate. Cargo
-// already stops `common` from using the entry points, because it does not depend
-// on them. Add a row here when a module needs another restriction.
+// path prefixes its files may not use. `crate::http` is the core domain (models,
+// entities, services, platform) plus the REST surface (routes, router, state);
+// `discord`, `github` and `mcp` are integrations built on that core. Integrations
+// use the core but never each other or the REST surface, and the core never
+// reaches back up into an integration. Add a row when a module needs another
+// restriction.
+const INTEGRATIONS: &[&str] = &["crate::discord", "crate::github", "crate::mcp"];
+const SURFACE: &[&str] = &[
+    "crate::http::routes",
+    "crate::http::router",
+    "crate::http::state",
+];
+
 const RULES: &[(&str, &[&str])] = &[
     (
-        "common/src/platform",
-        &["crate::repositories", "crate::services"],
+        "src/discord",
+        &[
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
     ),
-    ("common/src/repositories.rs", &["crate::services"]),
-    ("common/src/services", &["sqlx"]),
-    // Entry points use common's repositories but never declare their own.
-    ("src/discord", &["crate::http", "common::repository"]),
-    ("src/http", &["crate::discord", "common::repository"]),
+    (
+        "src/github",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/mcp",
+        &[
+            "crate::discord",
+            "crate::github",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
     (
         "src/http/services",
         &[
             "axum",
-            "sqlx",
-            "crate::http::mcp",
-            "crate::http::oauth",
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
             "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/entities",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::services",
+            "crate::http::routes",
+            "crate::http::router",
             "crate::http::state",
         ],
     ),
@@ -33,26 +78,78 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/platform",
         &[
             "axum",
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
             "crate::http::services",
             "crate::http::routes",
-            "common::repositories",
-            "common::services",
+            "crate::http::router",
+            "crate::http::state",
         ],
     ),
     (
-        "src/http/mcp",
+        "src/http/migration",
         &[
-            "crate::http::oauth",
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::services",
             "crate::http::routes",
+            "crate::http::router",
             "crate::http::state",
-            "common::repositories",
-            "sqlx",
+        ],
+    ),
+    (
+        "src/http/models.rs",
+        &[
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/vocabulary.rs",
+        &[
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/error.rs",
+        &[
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/events.rs",
+        &[
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
         ],
     ),
 ];
 
-/// Dependencies `common` may not declare, so it stays free of any entry point's framework.
-const COMMON_FORBIDDEN_DEPENDENCIES: &[&str] = &["axum", "axum_typed_multipart", "tower-http"];
+/// Top-level modules of the crate; anything else under `src/` is a file the
+/// composition root owns. See the README's "Top-level modules".
+const TOP_LEVEL_MODULES: &[&str] = &[
+    "app", "bin", "discord", "github", "http", "lib", "main", "mcp",
+];
 
 fn rule(directory: &str) -> &'static [&'static str] {
     RULES.iter().find(|rule| rule.0 == directory).unwrap().1
@@ -260,73 +357,88 @@ fn layers_only_depend_in_the_allowed_direction() {
 }
 
 #[test]
-fn common_does_not_depend_on_an_entry_point_framework() {
-    let manifest =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("common/Cargo.toml"))
-            .unwrap();
-    let declared: Vec<_> = manifest
-        .lines()
-        .filter_map(|line| line.split(['=', '.', ' ']).next())
-        .collect();
-    for dependency in COMMON_FORBIDDEN_DEPENDENCIES {
-        assert!(
-            !declared.contains(dependency),
-            "common must not depend on {dependency}"
-        );
+fn rules_cover_every_integration_and_the_core_surface() {
+    for integration in INTEGRATIONS {
+        let module = format!("src/{}", integration.trim_start_matches("crate::"));
+        let forbidden = rule(&module);
+        for other in INTEGRATIONS.iter().filter(|other| *other != integration) {
+            assert!(forbidden.contains(other), "{module} may use {other}");
+        }
+        for surface in SURFACE {
+            assert!(forbidden.contains(surface), "{module} may use {surface}");
+        }
     }
+    for (module, forbidden) in RULES.iter().filter(|rule| rule.0.starts_with("src/http")) {
+        for integration in INTEGRATIONS {
+            assert!(
+                forbidden.contains(integration),
+                "{module} may use {integration}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_crate_has_only_the_documented_top_level_modules() {
+    let backend = Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !backend.join("common").exists(),
+        "the common crate was folded into http"
+    );
+    let mut modules: Vec<_> = fs::read_dir(backend.join("src"))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            path.file_stem().unwrap().to_string_lossy().into_owned()
+        })
+        .collect();
+    modules.sort();
+    assert_eq!(modules, TOP_LEVEL_MODULES);
 }
 
 #[test]
 fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
     assert_eq!(
         violations(
-            "use crate::{r#services as s, repositories::{self as r}};",
+            "use crate::{r#github as g, mcp::{self as m}};",
             1,
-            rule("common/src/platform")
+            rule("src/discord")
         ),
-        ["crate::repositories", "crate::services"]
+        ["crate::github", "crate::mcp"]
     );
     assert_eq!(
         violations(
-            "mod child { pub use super::super::services::*; }",
+            "mod child { pub use super::super::http::services::*; }",
             1,
-            rule("common/src/repositories.rs")
+            rule("src/http/entities")
         ),
-        ["crate::services"]
+        ["crate::http::services"]
     );
     assert_eq!(
         violations(
-            "fn handler() -> (crate::http::routes::Type, sqlx::PgPool) { todo!() }",
-            2,
-            rule("src/http/mcp")
+            "fn handler() -> (crate::http::routes::Type, axum::Json<()>) { todo!() }",
+            1,
+            rule("src/github")
         ),
-        ["crate::http::routes", "sqlx"]
+        ["axum", "crate::http::routes"]
     );
     assert!(violations(
-        "use crate::{platform::discord::Client, repositories::Store};",
+        "use crate::http::{entities::tasks, services::projects::Projects, error::AppResult};",
         1,
-        rule("common/src/services")
+        rule("src/mcp")
     )
     .is_empty());
 }
 
 #[test]
 fn dependency_rules_handle_macros_and_crate_root_imports() {
-    let services = rule("common/src/services");
-    assert_eq!(violations("use sqlx::PgPool;", 1, services), ["sqlx"]);
-    assert_eq!(
-        violations(
-            "const _: () = { dbg!(sqlx::query(\"SELECT 1\")); };",
-            2,
-            services
-        ),
-        ["sqlx"]
-    );
+    let services = rule("src/http/services");
+    assert_eq!(violations("use axum::Json;", 3, services), ["axum"]);
     assert_eq!(
         violations(
             "const _: () = { dbg!(crate::r#discord::THING); };",
-            2,
-            rule("src/http")
+            3,
+            services
         ),
         ["crate::discord"]
     );
@@ -336,110 +448,82 @@ fn dependency_rules_handle_macros_and_crate_root_imports() {
         "use super::{self as backend};",
     ] {
         assert_eq!(
-            violations(import, 1, services),
+            violations(import, 1, rule("src/discord")),
             ["crate root (use an explicit module)"]
         );
     }
-    assert!(violations("use discord::dispatch_sprint_reminders;", 2, services).is_empty());
+    assert!(violations("use discord::dispatch_sprint_reminders;", 3, services).is_empty());
 }
 
 #[test]
-fn entry_points_use_common_repositories_but_never_declare_their_own() {
-    for entry_point in ["src/discord", "src/http"] {
+fn integrations_never_reach_into_each_other() {
+    assert_eq!(
+        violations("use crate::github::commits::sync;", 1, rule("src/discord")),
+        ["crate::github"]
+    );
+    assert_eq!(
+        violations("use crate::discord::destinations;", 1, rule("src/github")),
+        ["crate::discord"]
+    );
+    assert_eq!(
+        violations(
+            "use crate::discord::account; use crate::github::repos;",
+            1,
+            rule("src/mcp")
+        ),
+        ["crate::discord", "crate::github"]
+    );
+}
+
+#[test]
+fn integrations_stay_below_the_rest_surface() {
+    for integration in ["src/discord", "src/github", "src/mcp"] {
         assert_eq!(
             violations(
-                "common::repository! { pub struct Store; impl { fn get() -> anyhow::Result<()> { query execute \"SELECT 1\" } } }",
-                2,
-                rule(entry_point)
+                "use crate::http::{routes::projects, router::app, state::AppState};",
+                1,
+                rule(integration)
             ),
-            ["common::repository"]
+            [
+                "crate::http::router",
+                "crate::http::routes",
+                "crate::http::state"
+            ]
         );
-        assert!(violations(
-            "use common::repositories::{PgDiscordNotificationRepository, PgOAuthRepository};",
-            2,
-            rule(entry_point)
-        )
-        .is_empty());
     }
 }
 
 #[test]
-fn repositories_never_reach_up_to_services() {
-    let repositories = rule("common/src/repositories.rs");
-    assert_eq!(
-        violations("use crate::services::tasks::Tasks;", 1, repositories),
-        ["crate::services"]
-    );
-    assert!(violations(
-        "crate::repository! { pub struct Store; impl { fn get() -> AppResult<()> { query execute \"SELECT 1\" } } }",
-        1,
-        repositories
-    )
-    .is_empty());
-}
-
-#[test]
-fn http_services_and_platform_stay_below_the_handlers() {
+fn the_core_never_reaches_up_into_integrations_or_handlers() {
     assert_eq!(
         violations(
-            "use axum::Json; use crate::http::{routes::oauth, state::AppState};",
+            "use axum::Json; use crate::http::{routes::oauth, state::AppState}; use crate::mcp::oauth;",
             3,
             rule("src/http/services")
         ),
-        ["axum", "crate::http::routes", "crate::http::state"]
-    );
-    assert!(violations(
-        "use common::repositories::OAuthRepository; use crate::http::platform::client_metadata::fetch;",
-        3,
-        rule("src/http/services")
-    )
-    .is_empty());
-    assert_eq!(
-        violations(
-            "use crate::http::services::oauth::OAuth; use common::repositories::PgOAuthRepository;",
-            3,
-            rule("src/http/platform")
-        ),
-        ["common::repositories", "crate::http::services"]
-    );
-}
-
-#[test]
-fn http_and_discord_never_reach_into_each_other() {
-    assert_eq!(
-        violations("use crate::discord::router;", 1, rule("src/http")),
-        ["crate::discord"]
-    );
-    assert_eq!(
-        violations("use crate::http::state::AppState;", 1, rule("src/discord")),
-        ["crate::http"]
-    );
-}
-
-#[test]
-fn mcp_shares_oauth_with_the_rest_of_http_only_through_services() {
-    let mcp = rule("src/http/mcp");
-    assert_eq!(
-        violations(
-            "use crate::http::{oauth::router, routes::projects, state::AppState};",
-            2,
-            mcp
-        ),
         [
-            "crate::http::oauth",
+            "axum",
             "crate::http::routes",
-            "crate::http::state"
+            "crate::http::state",
+            "crate::mcp"
         ]
     );
     assert_eq!(
-        violations("use common::repositories::PgOAuthRepository;", 2, mcp),
-        ["common::repositories"]
+        violations(
+            "use crate::http::services::projects::Projects; use crate::github::repos;",
+            3,
+            rule("src/http/platform")
+        ),
+        ["crate::github", "crate::http::services"]
     );
-    assert_eq!(violations("use sqlx::PgPool;", 2, mcp), ["sqlx"]);
+    assert_eq!(
+        violations("use crate::discord::alerts;", 2, rule("src/http/models.rs")),
+        ["crate::discord"]
+    );
     assert!(violations(
-        "use crate::http::{ApiError, Json}; use crate::http::services::oauth::OAuth;",
-        2,
-        mcp
+        "use crate::http::{entities::tasks, platform::email::EmailChannel, vocabulary::MemberRole};",
+        3,
+        rule("src/http/services")
     )
     .is_empty());
 }

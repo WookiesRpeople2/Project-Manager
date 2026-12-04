@@ -2,14 +2,53 @@
 
 use std::sync::Arc;
 
+use sea_orm::{
+    sea_query::Expr, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,
+};
 use uuid::Uuid;
 
-use common::{
+use crate::http::{
+    entities::projects,
     error::{AppError, AppResult},
     models::StalledTaskAlerts,
-    repositories::AlertSettingsRepository,
+    services::projects::member_role,
     vocabulary::MemberRole,
 };
+
+/// What the alert settings service needs from storage. The database implements it;
+/// tests swap in fakes.
+#[async_trait::async_trait]
+pub trait AlertSettingsRepository: Send + Sync {
+    async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>>;
+    async fn stalled_task_days(&self, project_id: Uuid) -> AppResult<i32>;
+    async fn set_stalled_task_days(&self, project_id: Uuid, days: i32) -> AppResult<()>;
+}
+
+#[async_trait::async_trait]
+impl AlertSettingsRepository for DatabaseConnection {
+    async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>> {
+        member_role(self, project_id, user_id).await
+    }
+
+    async fn stalled_task_days(&self, project_id: Uuid) -> AppResult<i32> {
+        projects::Entity::find_by_id(project_id)
+            .select_only()
+            .column(projects::Column::StalledTaskDays)
+            .into_tuple()
+            .one(self)
+            .await?
+            .ok_or(AppError::NotFound)
+    }
+
+    async fn set_stalled_task_days(&self, project_id: Uuid, days: i32) -> AppResult<()> {
+        projects::Entity::update_many()
+            .col_expr(projects::Column::StalledTaskDays, Expr::value(days))
+            .filter(projects::Column::Id.eq(project_id))
+            .exec(self)
+            .await?;
+        Ok(())
+    }
+}
 
 #[derive(Clone)]
 pub struct AlertSettings {

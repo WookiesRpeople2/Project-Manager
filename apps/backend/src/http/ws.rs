@@ -10,11 +10,11 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::http::events::{PresenceEvent, ProjectEvent};
 use crate::{
     http::auth::{decode_token, require_member},
     http::state::AppState,
 };
-use common::events::{PresenceEvent, ProjectEvent};
 
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {

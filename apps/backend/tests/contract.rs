@@ -4,45 +4,37 @@ use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use common::{
+use project_manager::http::services::{
+    alert_settings::AlertSettingsRepository, features::Features, projects::Projects,
+    sprints::Sprints,
+};
+use project_manager::http::{
     models::UpdateTaskRequest,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
         SprintStatus, TaskPriority,
     },
 };
-use common::{
-    repositories::{
-        AlertSettingsRepository, FeatureRepository, PgAlertSettingsRepository, ProjectRepository,
-        SprintRepository,
+use project_manager::{
+    http::{
+        auth, router, services::alert_settings::AlertSettings, state::AppState, MAX_UPLOAD_BYTES,
+        MAX_UPLOAD_MB,
     },
-    services::{features::Features, projects::Projects, sprints::Sprints},
-};
-use project_manager::http::{
-    auth, router,
-    services::{alert_settings::AlertSettings, oauth::OAuth},
-    state::AppState,
-    MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
+    mcp::oauth::service::OAuth,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
 
 fn offline_state() -> AppState {
-    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
+    let db = sea_orm::DatabaseConnection::default();
     AppState {
         events: Default::default(),
-        tasks: common::services::tasks::Tasks::new(
-            common::repositories::PgTaskRepository::new(db.clone()),
-            Default::default(),
-        ),
-        projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
-        features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
-        sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
-        alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
-        oauth: OAuth::new(
-            common::repositories::PgOAuthRepository::new(db.clone()),
-            "http://localhost",
-        ),
+        tasks: project_manager::http::services::tasks::Tasks::new(db.clone(), Default::default()),
+        projects: Projects::new(db.clone(), Default::default()),
+        features: Features::new(db.clone(), Default::default()),
+        sprints: Sprints::new(db.clone(), Default::default()),
+        alert_settings: AlertSettings::new(db.clone()),
+        oauth: OAuth::new(db.clone(), "http://localhost"),
         db,
         jwt_secret: "test".into(),
         frontend_origin: "http://localhost".into(),
@@ -289,7 +281,7 @@ impl AlertSettingsRepository for AlertSettingsFixture {
         &self,
         project_id: Uuid,
         user_id: Uuid,
-    ) -> common::error::AppResult<Option<MemberRole>> {
+    ) -> project_manager::http::error::AppResult<Option<MemberRole>> {
         Ok(match (project_id == self.project, user_id) {
             (true, id) if id == self.owner => Some(MemberRole::Owner),
             (true, id) if id == self.member => Some(MemberRole::Member),
@@ -297,7 +289,10 @@ impl AlertSettingsRepository for AlertSettingsFixture {
         })
     }
 
-    async fn stalled_task_days(&self, project_id: Uuid) -> common::error::AppResult<i32> {
+    async fn stalled_task_days(
+        &self,
+        project_id: Uuid,
+    ) -> project_manager::http::error::AppResult<i32> {
         assert_eq!(project_id, self.project);
         Ok(*self.days.lock().unwrap())
     }
@@ -306,7 +301,7 @@ impl AlertSettingsRepository for AlertSettingsFixture {
         &self,
         project_id: Uuid,
         days: i32,
-    ) -> common::error::AppResult<()> {
+    ) -> project_manager::http::error::AppResult<()> {
         assert_eq!(project_id, self.project);
         *self.days.lock().unwrap() = days;
         Ok(())

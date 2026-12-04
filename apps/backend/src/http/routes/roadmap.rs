@@ -1,19 +1,38 @@
 use crate::http::ApiResult;
 use axum::extract::{Path, State};
+use sea_orm::{
+    sea_query::{Expr, ExprTrait},
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
+};
 use uuid::Uuid;
 
+use crate::http::{
+    entities::{roadmap_items, sprints},
+    error::AppError,
+    models::{CreateRoadmapItemRequest, OkResponse, RoadmapItem, UpdateRoadmapItemRequest},
+    vocabulary::RoadmapStatus,
+};
 use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
-use common::{
-    error::AppError,
-    models::{CreateRoadmapItemRequest, OkResponse, RoadmapItem, UpdateRoadmapItemRequest},
-    vocabulary::RoadmapStatus,
-};
 
-const ITEM_COLS: &str = "id, project_id, title, description, status, starts_on, ends_on, color, position, sprint_id, created_at";
+async fn ensure_sprint(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+    sprint_id: Uuid,
+) -> ApiResult<()> {
+    let found = sprints::Entity::find_by_id(sprint_id)
+        .filter(sprints::Column::ProjectId.eq(project_id))
+        .count(db)
+        .await?;
+    if found == 0 {
+        return Err(AppError::BadRequest("sprint not found".into()).into());
+    }
+    Ok(())
+}
 
 #[utoipa::path(get, path = "/api/projects/{project_id}/roadmap", tag = "roadmap")]
 pub async fn list_roadmap_items(
@@ -22,14 +41,15 @@ pub async fn list_roadmap_items(
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<RoadmapItem>>> {
     require_member(&state, project_id, user.id).await?;
-    let items = sqlx::query_as::<_, RoadmapItem>(&format!(
-        "SELECT {ITEM_COLS} FROM roadmap_items
-         WHERE project_id = $1
-         ORDER BY position, created_at"
-    ))
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let items = roadmap_items::Entity::find()
+        .filter(roadmap_items::Column::ProjectId.eq(project_id))
+        .order_by_asc(roadmap_items::Column::Position)
+        .order_by_asc(roadmap_items::Column::CreatedAt)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(RoadmapItem::from)
+        .collect();
     Ok(Json(items))
 }
 
@@ -53,42 +73,34 @@ pub async fn create_roadmap_item(
         .unwrap_or("#3ddc97");
 
     if let Some(sprint_id) = body.sprint_id {
-        let ok: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM sprints WHERE id = $1 AND project_id = $2")
-                .bind(sprint_id)
-                .bind(project_id)
-                .fetch_optional(&state.db)
-                .await?;
-        if ok.is_none() {
-            return Err(AppError::BadRequest("sprint not found".into()).into());
-        }
+        ensure_sprint(&state.db, project_id, sprint_id).await?;
     }
 
-    let max_pos: Option<(f64,)> = sqlx::query_as(
-        "SELECT COALESCE(MAX(position), 0) FROM roadmap_items WHERE project_id = $1",
-    )
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let position = max_pos.map(|(p,)| p + 1.0).unwrap_or(1.0);
+    let max_position: Option<f64> = roadmap_items::Entity::find()
+        .select_only()
+        .expr(Expr::col(roadmap_items::Column::Position).max())
+        .filter(roadmap_items::Column::ProjectId.eq(project_id))
+        .into_tuple::<Option<f64>>()
+        .one(&state.db)
+        .await?
+        .flatten();
+    let position = max_position.unwrap_or(0.0) + 1.0;
 
-    let item = sqlx::query_as::<_, RoadmapItem>(&format!(
-        "INSERT INTO roadmap_items
-            (project_id, title, description, status, starts_on, ends_on, color, position, sprint_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING {ITEM_COLS}"
-    ))
-    .bind(project_id)
-    .bind(title)
-    .bind(body.description.unwrap_or_default())
-    .bind(status)
-    .bind(body.starts_on)
-    .bind(body.ends_on)
-    .bind(color)
-    .bind(position)
-    .bind(body.sprint_id)
-    .fetch_one(&state.db)
+    let item = roadmap_items::ActiveModel {
+        project_id: Set(project_id),
+        title: Set(title.to_owned()),
+        description: Set(body.description.unwrap_or_default()),
+        status: Set(status),
+        starts_on: Set(body.starts_on),
+        ends_on: Set(body.ends_on),
+        color: Set(color.to_owned()),
+        position: Set(position),
+        sprint_id: Set(body.sprint_id),
+        ..Default::default()
+    }
+    .insert(&state.db)
     .await?;
+    let item = RoadmapItem::from(item);
 
     Ok(Json(item))
 }
@@ -106,14 +118,11 @@ pub async fn update_roadmap_item(
 ) -> ApiResult<Json<RoadmapItem>> {
     require_member(&state, project_id, user.id).await?;
 
-    let existing = sqlx::query_as::<_, RoadmapItem>(&format!(
-        "SELECT {ITEM_COLS} FROM roadmap_items WHERE id = $1 AND project_id = $2"
-    ))
-    .bind(item_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let existing = roadmap_items::Entity::find_by_id(item_id)
+        .filter(roadmap_items::Column::ProjectId.eq(project_id))
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
 
     let title = body
         .title
@@ -142,43 +151,21 @@ pub async fn update_roadmap_item(
         None => existing.sprint_id,
     };
 
-    if let Some(sid) = sprint_id {
-        let ok: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM sprints WHERE id = $1 AND project_id = $2")
-                .bind(sid)
-                .bind(project_id)
-                .fetch_optional(&state.db)
-                .await?;
-        if ok.is_none() {
-            return Err(AppError::BadRequest("sprint not found".into()).into());
-        }
+    if let Some(sprint_id) = sprint_id {
+        ensure_sprint(&state.db, project_id, sprint_id).await?;
     }
 
-    let item = sqlx::query_as::<_, RoadmapItem>(&format!(
-        "UPDATE roadmap_items SET
-            title = $3,
-            description = $4,
-            status = $5,
-            starts_on = $6,
-            ends_on = $7,
-            color = $8,
-            position = $9,
-            sprint_id = $10
-         WHERE id = $1 AND project_id = $2
-         RETURNING {ITEM_COLS}"
-    ))
-    .bind(item_id)
-    .bind(project_id)
-    .bind(title)
-    .bind(description)
-    .bind(status)
-    .bind(starts_on)
-    .bind(ends_on)
-    .bind(color)
-    .bind(position)
-    .bind(sprint_id)
-    .fetch_one(&state.db)
-    .await?;
+    let (title, description, color) = (title.to_owned(), description.to_owned(), color.to_owned());
+    let mut item = existing.into_active_model();
+    item.title = Set(title);
+    item.description = Set(description);
+    item.status = Set(status);
+    item.starts_on = Set(starts_on);
+    item.ends_on = Set(ends_on);
+    item.color = Set(color);
+    item.position = Set(position);
+    item.sprint_id = Set(sprint_id);
+    let item = RoadmapItem::from(item.update(&state.db).await?);
 
     Ok(Json(item))
 }
@@ -194,12 +181,12 @@ pub async fn delete_roadmap_item(
     Path((project_id, item_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let res = sqlx::query("DELETE FROM roadmap_items WHERE id = $1 AND project_id = $2")
-        .bind(item_id)
-        .bind(project_id)
-        .execute(&state.db)
+    let res = roadmap_items::Entity::delete_many()
+        .filter(roadmap_items::Column::Id.eq(item_id))
+        .filter(roadmap_items::Column::ProjectId.eq(project_id))
+        .exec(&state.db)
         .await?;
-    if res.rows_affected() == 0 {
+    if res.rows_affected == 0 {
         return Err(AppError::NotFound.into());
     }
     Ok(Json(OkResponse { ok: true }))

@@ -1,24 +1,56 @@
 use crate::http::ApiResult;
 use axum::extract::{Path, State};
+use sea_orm::{
+    sea_query::LockType, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait,
+    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
+};
 use uuid::Uuid;
 
-use crate::{
-    http::auth::{require_member, AuthUser},
-    http::state::AppState,
-    http::Json,
-};
-use common::{
-    error::AppError,
+use crate::http::{
+    entities::{board_columns, features, project_members, projects, tasks, users},
+    error::{AppError, AppResult},
     events::ProjectEvent,
     models::{
         AddMemberRequest, BoardColumn, CreateColumnRequest, CreateProjectRequest, Feature,
         OkResponse, Project, ProjectBoard, ProjectMemberView, Task, UpdateColumnRequest,
         UpdateProjectRequest,
     },
-    repositories::{columns_of, lock_project_for_column_change, require_unique_column_name},
-    services::projects::validate_column_name,
+    services::{
+        projects::{
+            columns_of, lock_for_column_change, require_unique_column_name, validate_column_name,
+        },
+        tasks::attach_feature_ids,
+    },
     vocabulary::MemberRole,
 };
+use crate::{
+    http::auth::{require_member, AuthUser},
+    http::state::AppState,
+    http::Json,
+};
+
+/// The project's members with their accounts, by name (by role first when `by_role`).
+async fn members_of(
+    db: &impl ConnectionTrait,
+    project_id: Uuid,
+    by_role: bool,
+) -> AppResult<Vec<ProjectMemberView>> {
+    let mut query = project_members::Entity::find()
+        .select_only()
+        .column_as(users::Column::Id, "user_id")
+        .columns([users::Column::Email, users::Column::Name])
+        .column(project_members::Column::Role)
+        .inner_join(users::Entity)
+        .filter(project_members::Column::ProjectId.eq(project_id));
+    if by_role {
+        query = query.order_by_asc(project_members::Column::Role);
+    }
+    Ok(query
+        .order_by_asc(users::Column::Name)
+        .into_model::<ProjectMemberView>()
+        .all(db)
+        .await?)
+}
 
 #[utoipa::path(get, path = "/api/projects", tag = "projects")]
 pub async fn list_projects(
@@ -44,44 +76,34 @@ pub async fn get_project(
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<ProjectBoard>> {
     require_member(&state, project_id, user.id).await?;
-    let project = sqlx::query_as::<_, Project>(
-        "SELECT id, name, slug, created_at FROM projects WHERE id = $1",
-    )
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let project = projects::Entity::find_by_id(project_id)
+        .one(&state.db)
+        .await?
+        .map(Project::from)
+        .ok_or(AppError::NotFound)?;
 
     let columns = columns_of(&state.db, project_id).await?;
 
-    let mut tasks = sqlx::query_as::<_, Task>(
-        "SELECT id, project_id, column_id, assignee_id, sprint_id, title, description, spec, position, priority,
-                task_number, created_at, updated_at
-         FROM tasks WHERE project_id = $1 ORDER BY position",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
-    common::repositories::attach_feature_ids(&state.db, &mut tasks).await?;
+    let mut tasks: Vec<Task> = tasks::Entity::find()
+        .filter(tasks::Column::ProjectId.eq(project_id))
+        .order_by_asc(tasks::Column::Position)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(Task::from)
+        .collect();
+    attach_feature_ids(&state.db, &mut tasks).await?;
 
-    let features = sqlx::query_as::<_, Feature>(
-        "SELECT id, project_id, name, description, color, created_at
-         FROM features WHERE project_id = $1 ORDER BY created_at",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let features = features::Entity::find()
+        .filter(features::Column::ProjectId.eq(project_id))
+        .order_by_asc(features::Column::CreatedAt)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(Feature::from)
+        .collect();
 
-    let members = sqlx::query_as::<_, ProjectMemberView>(
-        "SELECT u.id as user_id, u.email, u.name, m.role
-         FROM project_members m
-         JOIN users u ON u.id = m.user_id
-         WHERE m.project_id = $1
-         ORDER BY u.name",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let members = members_of(&state.db, project_id, false).await?;
 
     Ok(Json(ProjectBoard {
         project,
@@ -103,15 +125,19 @@ pub async fn update_project(
     if role != MemberRole::Owner {
         return Err(AppError::Forbidden.into());
     }
-    let project = sqlx::query_as::<_, Project>(
-        "UPDATE projects SET name = COALESCE($2, name)
-         WHERE id = $1
-         RETURNING id, name, slug, created_at",
-    )
-    .bind(project_id)
-    .bind(body.name)
-    .fetch_one(&state.db)
-    .await?;
+    let project = projects::Entity::find_by_id(project_id)
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let project = match body.name {
+        Some(name) => {
+            let mut project = project.into_active_model();
+            project.name = Set(name);
+            project.update(&state.db).await?
+        }
+        None => project,
+    };
+    let project = Project::from(project);
     Ok(Json(project))
 }
 
@@ -122,16 +148,7 @@ pub async fn list_members(
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<ProjectMemberView>>> {
     require_member(&state, project_id, user.id).await?;
-    let members = sqlx::query_as::<_, ProjectMemberView>(
-        "SELECT u.id as user_id, u.email, u.name, m.role
-         FROM project_members m
-         JOIN users u ON u.id = m.user_id
-         WHERE m.project_id = $1
-         ORDER BY m.role, u.name",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let members = members_of(&state.db, project_id, true).await?;
     Ok(Json(members))
 }
 
@@ -147,28 +164,32 @@ pub async fn add_member(
         return Err(AppError::Forbidden.into());
     }
     let member_role = body.role.unwrap_or(MemberRole::Member);
-    let target = sqlx::query_as::<_, (Uuid, String, String)>(
-        "SELECT id, email, name FROM users WHERE email = $1",
-    )
-    .bind(body.email.trim().to_lowercase())
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::BadRequest("user not found".into()))?;
+    let target = users::Entity::find()
+        .filter(users::Column::Email.eq(body.email.trim().to_lowercase()))
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::BadRequest("user not found".into()))?;
 
-    sqlx::query(
-        "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3)
-         ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role",
+    project_members::Entity::insert(project_members::ActiveModel {
+        project_id: Set(project_id),
+        user_id: Set(target.id),
+        role: Set(member_role),
+    })
+    .on_conflict(
+        sea_orm::sea_query::OnConflict::columns([
+            project_members::Column::ProjectId,
+            project_members::Column::UserId,
+        ])
+        .update_column(project_members::Column::Role)
+        .to_owned(),
     )
-    .bind(project_id)
-    .bind(target.0)
-    .bind(member_role)
-    .execute(&state.db)
+    .exec_without_returning(&state.db)
     .await?;
 
     Ok(Json(ProjectMemberView {
-        user_id: target.0,
-        email: target.1,
-        name: target.2,
+        user_id: target.id,
+        email: target.email,
+        name: target.name,
         role: member_role,
     }))
 }
@@ -208,22 +229,23 @@ pub async fn update_column(
     }
     let name = body.name.as_deref().map(validate_column_name).transpose()?;
 
-    let mut tx = state.db.begin().await?;
-    lock_project_for_column_change(&mut tx, project_id).await?;
-    let column = sqlx::query_as::<_, BoardColumn>(
-        "UPDATE board_columns SET name = COALESCE($3, name), position = COALESCE($4, position)
-         WHERE id = $1 AND project_id = $2
-         RETURNING id, project_id, name, position, created_at",
-    )
-    .bind(column_id)
-    .bind(project_id)
-    .bind(name)
-    .bind(body.position)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let tx = state.db.begin().await?;
+    lock_for_column_change(&tx, project_id).await?;
+    let mut column = board_columns::Entity::find_by_id(column_id)
+        .filter(board_columns::Column::ProjectId.eq(project_id))
+        .one(&tx)
+        .await?
+        .ok_or(AppError::NotFound)?
+        .into_active_model();
     if let Some(name) = name {
-        require_unique_column_name(&mut tx, project_id, Some(column_id), name).await?;
+        column.name = Set(name.to_owned());
+    }
+    if let Some(position) = body.position {
+        column.position = Set(position);
+    }
+    let column = BoardColumn::from(column.update(&tx).await?);
+    if let Some(name) = name {
+        require_unique_column_name(&tx, project_id, Some(column_id), name).await?;
     }
 
     tx.commit().await?;
@@ -247,43 +269,36 @@ pub async fn delete_column(
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let mut tx = state.db.begin().await?;
-    lock_project_for_column_change(&mut tx, project_id).await?;
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM board_columns WHERE id = $1 AND project_id = $2 FOR UPDATE",
-    )
-    .bind(column_id)
-    .bind(project_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let tx = state.db.begin().await?;
+    lock_for_column_change(&tx, project_id).await?;
+    board_columns::Entity::find_by_id(column_id)
+        .filter(board_columns::Column::ProjectId.eq(project_id))
+        .lock(LockType::Update)
+        .one(&tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
 
-    let task_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM tasks WHERE column_id = $1 AND project_id = $2",
-    )
-    .bind(column_id)
-    .bind(project_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let task_count = tasks::Entity::find()
+        .filter(tasks::Column::ColumnId.eq(column_id))
+        .filter(tasks::Column::ProjectId.eq(project_id))
+        .count(&tx)
+        .await?;
     if task_count > 0 {
         return Err(
             AppError::BadRequest("move or delete tasks before removing column".into()).into(),
         );
     }
 
-    let column_count =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM board_columns WHERE project_id = $1")
-            .bind(project_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let column_count = board_columns::Entity::find()
+        .filter(board_columns::Column::ProjectId.eq(project_id))
+        .count(&tx)
+        .await?;
     if column_count == 1 {
         return Err(AppError::BadRequest("a board needs at least one column".into()).into());
     }
 
-    sqlx::query("DELETE FROM board_columns WHERE id = $1 AND project_id = $2")
-        .bind(column_id)
-        .bind(project_id)
-        .execute(&mut *tx)
+    board_columns::Entity::delete_by_id(column_id)
+        .exec(&tx)
         .await?;
     tx.commit().await?;
     state
