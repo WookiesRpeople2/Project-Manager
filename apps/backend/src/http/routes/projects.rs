@@ -34,6 +34,11 @@ pub async fn list_projects(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<Project>>> {
+    Ok(Json(member_projects(&state, &user).await?))
+}
+
+/// Projects the user is a member of, newest first.
+pub async fn member_projects(state: &AppState, user: &AuthUser) -> AppResult<Vec<Project>> {
     let projects = sqlx::query_as::<_, Project>(
         "SELECT p.id, p.name, p.slug, p.created_at
          FROM projects p
@@ -44,7 +49,28 @@ pub async fn list_projects(
     .bind(user.id)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(projects))
+    Ok(projects)
+}
+
+/// Board columns of a project the user is a member of, in board order.
+pub async fn project_columns(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+) -> AppResult<Vec<BoardColumn>> {
+    require_member(state, project_id, user.id).await?;
+    columns_of(state, project_id).await
+}
+
+async fn columns_of(state: &AppState, project_id: Uuid) -> AppResult<Vec<BoardColumn>> {
+    let columns = sqlx::query_as::<_, BoardColumn>(
+        "SELECT id, project_id, name, position, created_at FROM board_columns
+         WHERE project_id = $1 ORDER BY position",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(columns)
 }
 
 #[utoipa::path(post, path = "/api/projects", tag = "projects")]
@@ -53,6 +79,15 @@ pub async fn create_project(
     user: AuthUser,
     Json(body): Json<CreateProjectRequest>,
 ) -> AppResult<Json<Project>> {
+    Ok(Json(insert_project(&state, &user, body).await?))
+}
+
+/// Creates a project owned by the user with the default board columns.
+pub async fn insert_project(
+    state: &AppState,
+    user: &AuthUser,
+    body: CreateProjectRequest,
+) -> AppResult<Project> {
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()));
@@ -90,7 +125,7 @@ pub async fn create_project(
         .await?;
 
     tx.commit().await?;
-    Ok(Json(project))
+    Ok(project)
 }
 
 #[utoipa::path(get, path = "/api/projects/{project_id}", tag = "projects")]
@@ -108,13 +143,7 @@ pub async fn get_project(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let columns = sqlx::query_as::<_, BoardColumn>(
-        "SELECT id, project_id, name, position, created_at FROM board_columns
-         WHERE project_id = $1 ORDER BY position",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let columns = columns_of(&state, project_id).await?;
 
     let mut tasks = sqlx::query_as::<_, Task>(
         "SELECT id, project_id, column_id, assignee_id, sprint_id, title, description, spec, position, priority,
@@ -290,7 +319,17 @@ pub async fn create_column(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateColumnRequest>,
 ) -> AppResult<Json<BoardColumn>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(insert_column(&state, &user, project_id, body).await?))
+}
+
+/// Inserts a column before the final workflow column and broadcasts it.
+pub async fn insert_column(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+    body: CreateColumnRequest,
+) -> AppResult<BoardColumn> {
+    require_member(state, project_id, user.id).await?;
     let name = validate_column_name(&body.name)?;
     let mut tx = state.db.begin().await?;
     lock_project_for_column_change(&mut tx, project_id).await?;
@@ -321,7 +360,7 @@ pub async fn create_column(
             column: col.clone(),
         },
     );
-    Ok(Json(col))
+    Ok(col)
 }
 
 fn position_before_last(last_positions: &[f64]) -> f64 {

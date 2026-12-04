@@ -51,6 +51,46 @@ The backend’s [OpenAPI contract](apps/backend/openapi.json) describes the HTTP
 and WebSocket events. Run `pnpm openapi` to regenerate the contract and frontend
 types.
 
+## MCP
+
+The backend serves a Streamable HTTP MCP endpoint at `{FRONTEND_ORIGIN}/api/mcp` (for example `https://pm.example.com/api/mcp`, or `http://localhost:5173/api/mcp` in development). Tools reuse the REST API's project membership checks.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_projects` / `create_project` | Projects you belong to / create one you own |
+| `list_columns` / `create_column` | Board columns |
+| `list_sprints` / `create_sprint` / `create_sprint_objective` | Sprints and objectives |
+| `list_features` / `create_feature` | Feature labels |
+| `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids`) |
+
+### Connecting an agent
+
+MCP clients sign in with OAuth, as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) describes, so you only give them the URL:
+
+- **Claude** (claude.ai or Claude Desktop): Settings → Connectors → Add custom connector → paste the MCP URL.
+- **ChatGPT**: Settings → Connectors → Create (developer mode) → paste the MCP URL and choose OAuth.
+- **Cursor**: add the server to `~/.cursor/mcp.json`, then click *Connect* in Cursor's MCP settings:
+
+  ```json
+  { "mcpServers": { "project-manager": { "url": "https://pm.example.com/api/mcp" } } }
+  ```
+
+- **Claude Code**: `claude mcp add --transport http project-manager https://pm.example.com/api/mcp`, then run `/mcp` to sign in.
+
+The client opens a Project Manager page that asks you to sign in and approve access. Access tokens last one hour and refresh automatically for 30 days.
+
+The OAuth endpoints that clients discover automatically:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource/api/mcp` | Protected resource metadata (RFC 9728); also linked from the `WWW-Authenticate` header of a 401 from `/api/mcp` |
+| `/.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414) |
+| `/api/oauth/register` | Dynamic client registration (RFC 7591) |
+| `/oauth/authorize` | Consent page (authorization code with S256 PKCE) |
+| `/api/oauth/token` | Token endpoint (authorization code and rotating refresh tokens) |
+
+`FRONTEND_ORIGIN` is the OAuth issuer and the base of the MCP resource URL, so it must be the public HTTPS origin users reach. The frontend's nginx proxies `/.well-known/oauth-*` and `/api/` to the backend.
+
 ## Features
 
 - **Kanban** — drag tasks between columns; live sync via WebSockets
@@ -59,6 +99,7 @@ types.
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
 - **Multi-user** — invite members by email; shared realtime board
+- **MCP** — create projects, sprints, features, and tasks from agent clients through the Rust API
 
 ### Discord task commands
 

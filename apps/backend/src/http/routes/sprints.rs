@@ -169,7 +169,16 @@ pub async fn list_sprints(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
 ) -> AppResult<Json<Vec<SprintDetail>>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(project_sprints(&state, &user, project_id).await?))
+}
+
+/// Sprints of a project the user is a member of, active first.
+pub async fn project_sprints(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+) -> AppResult<Vec<SprintDetail>> {
+    require_member(state, project_id, user.id).await?;
     let sprints = sqlx::query_as::<_, Sprint>(&format!(
         "SELECT {SPRINT_COLS} FROM sprints
          WHERE project_id = $1
@@ -183,10 +192,10 @@ pub async fn list_sprints(
 
     let mut out = Vec::with_capacity(sprints.len());
     for sprint in sprints {
-        let objectives = load_objectives(&state, sprint.id).await?;
+        let objectives = load_objectives(state, sprint.id).await?;
         out.push(SprintDetail { sprint, objectives });
     }
-    Ok(Json(out))
+    Ok(out)
 }
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/sprints", tag = "sprints")]
@@ -196,7 +205,17 @@ pub async fn create_sprint(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateSprintRequest>,
 ) -> AppResult<Json<SprintDetail>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(insert_sprint(&state, &user, project_id, body).await?))
+}
+
+/// Creates a sprint for a project member and broadcasts it.
+pub async fn insert_sprint(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+    body: CreateSprintRequest,
+) -> AppResult<SprintDetail> {
+    require_member(state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()));
@@ -242,14 +261,14 @@ pub async fn create_sprint(
     }
 
     tx.commit().await?;
-    let detail = load_detail(&state, project_id, sprint.id).await?;
+    let detail = load_detail(state, project_id, sprint.id).await?;
     state.events.broadcast(
         project_id,
         ProjectEvent::SprintCreated {
             sprint: detail.clone(),
         },
     );
-    Ok(Json(detail))
+    Ok(detail)
 }
 
 #[utoipa::path(
@@ -478,8 +497,21 @@ pub async fn create_objective(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateObjectiveRequest>,
 ) -> AppResult<Json<SprintObjective>> {
-    require_member(&state, project_id, user.id).await?;
-    let sprint = load_detail(&state, project_id, sprint_id).await?;
+    Ok(Json(
+        insert_objective(&state, &user, project_id, sprint_id, body).await?,
+    ))
+}
+
+/// Adds an objective to a sprint for a project member and broadcasts it.
+pub async fn insert_objective(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+    sprint_id: Uuid,
+    body: CreateObjectiveRequest,
+) -> AppResult<SprintObjective> {
+    require_member(state, project_id, user.id).await?;
+    let sprint = load_detail(state, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest(
             "completed sprints are read-only".into(),
@@ -513,7 +545,7 @@ pub async fn create_objective(
             objective: obj.clone(),
         },
     );
-    Ok(Json(obj))
+    Ok(obj)
 }
 
 #[utoipa::path(
