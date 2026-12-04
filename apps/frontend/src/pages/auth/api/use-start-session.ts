@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { accountQueries, type User } from '@/shared/api'
 import { setToken } from '@/shared/auth'
 
-import { safeRedirect } from '../model/oauth-request'
+import { safeRedirect } from '../model/redirect'
 
 export const useStartSession = (redirect?: string) => {
   const queryClient = useQueryClient()

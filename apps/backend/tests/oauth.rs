@@ -5,22 +5,19 @@ use std::sync::{
     Arc,
 };
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{Duration, Utc};
-use common::{oauth, MemoryOAuthRepository, ORIGIN};
+use common::{
+    challenge, oauth, MemoryOAuthRepository, CALLBACK as CLAUDE_CALLBACK, ORIGIN, VERIFIER,
+};
 use project_manager::{
     models::OAuthAuthorizationRequest,
-    services::oauth::{ClientRegistration, OAuth, TokenRequest},
+    services::oauth::{ClientRegistration, OAuth, OAuthError, OAuthErrorCode, TokenRequest},
 };
-use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
-const VERIFIER: &str = "dBjftJeZ4CVP-mJ92K9pPC6OoiZ7c1XQfyXqrd8IuWa";
-const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
-
-fn challenge(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+fn invalid_grant(description: &str) -> OAuthError {
+    OAuthError::new(OAuthErrorCode::InvalidGrant, description)
 }
 
 fn registration(redirect_uris: &[&str]) -> ClientRegistration {
@@ -137,7 +134,7 @@ async fn an_authorization_code_can_be_redeemed_only_once() {
         .exchange(code_exchange(&client_id, &code))
         .await
         .unwrap_err();
-    assert_eq!(error.error, "invalid_grant");
+    assert_eq!(error, invalid_grant("unknown or already used code"));
 }
 
 #[tokio::test]
@@ -148,16 +145,16 @@ async fn the_token_endpoint_checks_the_pkce_verifier_client_and_redirect() {
     let mut wrong_verifier = code_exchange(&client_id, &code);
     wrong_verifier.code_verifier = Some("x".repeat(43));
     assert_eq!(
-        oauth.exchange(wrong_verifier).await.unwrap_err().error,
-        "invalid_grant"
+        oauth.exchange(wrong_verifier).await.unwrap_err(),
+        invalid_grant("PKCE verification failed")
     );
 
     let (client_id, code) = approved_code(&oauth, Uuid::new_v4()).await;
     let mut wrong_redirect = code_exchange(&client_id, &code);
     wrong_redirect.redirect_uri = Some("https://evil.example/callback".into());
     assert_eq!(
-        oauth.exchange(wrong_redirect).await.unwrap_err().error,
-        "invalid_grant"
+        oauth.exchange(wrong_redirect).await.unwrap_err(),
+        invalid_grant("redirect_uri does not match")
     );
 
     let (_, code) = approved_code(&oauth, Uuid::new_v4()).await;
@@ -169,7 +166,10 @@ async fn the_token_endpoint_checks_the_pkce_verifier_client_and_redirect() {
         .exchange(code_exchange(&other.client_id, &code))
         .await
         .unwrap_err();
-    assert_eq!(error.error, "invalid_grant");
+    assert_eq!(
+        error,
+        invalid_grant("the code was issued to another client")
+    );
 }
 
 #[tokio::test]
@@ -289,6 +289,8 @@ async fn registration_accepts_https_loopback_and_native_app_redirects_only() {
         CLAUDE_CALLBACK,
         "http://localhost:3000/callback",
         "cursor://anysphere.cursor-retrieval/oauth/user-project-manager/callback",
+        "vscode://vscode.github-authentication/did-authenticate",
+        "com.example.agent:/oauth/callback",
     ] {
         assert!(
             oauth.register(registration(&[accepted])).await.is_ok(),
@@ -299,13 +301,16 @@ async fn registration_accepts_https_loopback_and_native_app_redirects_only() {
         "http://attacker.example/callback",
         "https://claude.ai/callback#fragment",
         "javascript:alert(1)",
+        "mailto:someone@example.com",
+        "intent://callback#Intent;scheme=x;end",
+        "myapp://callback",
         "not a url",
     ] {
         let error = oauth.register(registration(&[rejected])).await.unwrap_err();
-        assert_eq!(error.error, "invalid_redirect_uri", "{rejected}");
+        assert_eq!(error.code, OAuthErrorCode::InvalidRedirectUri, "{rejected}");
     }
     let error = oauth.register(registration(&[])).await.unwrap_err();
-    assert_eq!(error.error, "invalid_redirect_uri");
+    assert_eq!(error.code, OAuthErrorCode::InvalidRedirectUri);
 }
 
 #[tokio::test]
@@ -330,7 +335,7 @@ async fn confidential_clients_must_present_their_secret() {
         .exchange(code_exchange(&client.client_id, &code))
         .await
         .unwrap_err();
-    assert_eq!(error.error, "invalid_client");
+    assert_eq!(error.code, OAuthErrorCode::InvalidClient);
 
     let mut with_secret = code_exchange(&client.client_id, &code);
     with_secret.client_secret = Some(secret);
@@ -354,7 +359,6 @@ async fn refresh_tokens_rotate_and_cannot_be_replayed() {
         ..TokenRequest::default()
     };
     let second = oauth.exchange(refresh(&first.refresh_token)).await.unwrap();
-    assert_ne!(second.refresh_token, first.refresh_token);
     assert_eq!(
         oauth.authenticate(&second.access_token).await.unwrap(),
         Some(user)
@@ -365,7 +369,19 @@ async fn refresh_tokens_rotate_and_cannot_be_replayed() {
         .exchange(refresh(&first.refresh_token))
         .await
         .unwrap_err();
-    assert_eq!(replay.error, "invalid_grant");
+    assert_eq!(
+        replay,
+        invalid_grant("the refresh token was already used; the authorization was revoked")
+    );
+    assert_eq!(
+        oauth.authenticate(&second.access_token).await.unwrap(),
+        None
+    );
+    let after_revocation = oauth
+        .exchange(refresh(&second.refresh_token))
+        .await
+        .unwrap_err();
+    assert_eq!(after_revocation.code, OAuthErrorCode::InvalidGrant);
 }
 
 #[tokio::test]
@@ -395,7 +411,7 @@ async fn expired_access_tokens_and_codes_are_rejected() {
         .exchange(code_exchange(&client_id, &code))
         .await
         .unwrap_err();
-    assert_eq!(error.error, "invalid_grant");
+    assert_eq!(error, invalid_grant("the code expired"));
 }
 
 #[tokio::test]

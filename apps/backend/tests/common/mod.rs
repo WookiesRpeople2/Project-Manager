@@ -90,6 +90,18 @@ impl OAuthRepository for MemoryOAuthRepository {
         *stored = grant.clone();
         Ok(true)
     }
+
+    async fn delete_grant_by_previous_refresh_token(
+        &self,
+        refresh_token_hash: &str,
+    ) -> AppResult<bool> {
+        let mut tables = self.0.lock().unwrap();
+        let before = tables.grants.len();
+        tables.grants.retain(|grant| {
+            grant.previous_refresh_token_hash.as_deref() != Some(refresh_token_hash)
+        });
+        Ok(tables.grants.len() < before)
+    }
 }
 
 pub fn oauth() -> OAuth {

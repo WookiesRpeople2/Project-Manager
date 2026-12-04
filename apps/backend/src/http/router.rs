@@ -15,6 +15,7 @@ use crate::{
     http::state::AppState,
     http::ws,
     http::MAX_UPLOAD_BYTES,
+    services::oauth::MCP_PATH,
 };
 
 fn upload_routes() -> OpenApiRouter<AppState> {
@@ -169,7 +170,7 @@ pub fn app() -> Router<AppState> {
     let (router, _contract) = documented_routes().split_for_parts();
     router
         .route("/api/health", get(|| async { "ok" }))
-        .route("/api/mcp", post(super::mcp::handle))
+        .route(MCP_PATH, post(super::mcp::handle))
         .route("/ws/projects/{project_id}", get(ws::ws_handler))
         .merge(oauth::routes())
 }

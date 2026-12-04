@@ -21,21 +21,21 @@ use serde_json::json;
 use crate::{
     http::{auth::AuthUser, state::AppState},
     services::oauth::{
-        ClientRegistration, OAuth, OAuthError, TokenRequest, AUTH_METHODS, MCP_PATH, MCP_SCOPE,
+        ClientRegistration, OAuth, OAuthError, OAuthErrorCode, TokenRequest, AUTH_METHODS,
+        GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
     },
 };
 
 pub const AUTHORIZE_PAGE: &str = "/oauth/authorize";
-const PROTECTED_RESOURCE: &str = "/.well-known/oauth-protected-resource";
 const AUTHORIZATION_SERVER: &str = "/.well-known/oauth-authorization-server";
 const REGISTER: &str = "/api/oauth/register";
 const TOKEN: &str = "/api/oauth/token";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(PROTECTED_RESOURCE, get(protected_resource))
+        .route(PROTECTED_RESOURCE_PATH, get(protected_resource))
         .route(
-            &format!("{PROTECTED_RESOURCE}{MCP_PATH}"),
+            &format!("{PROTECTED_RESOURCE_PATH}{MCP_PATH}"),
             get(protected_resource),
         )
         .route(AUTHORIZATION_SERVER, get(authorization_server))
@@ -71,7 +71,7 @@ async fn authorization_server(State(state): State<AppState>) -> Response {
         "scopes_supported": [MCP_SCOPE],
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
-        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "grant_types_supported": GRANT_TYPES,
         "token_endpoint_auth_methods_supported": AUTH_METHODS,
         "code_challenge_methods_supported": ["S256"],
         "authorization_response_iss_parameter_supported": true,
@@ -88,14 +88,14 @@ fn no_store(status: StatusCode, body: serde_json::Value) -> Response {
 }
 
 fn oauth_error(error: OAuthError) -> Response {
-    let status = match error.error {
-        "invalid_client" => StatusCode::UNAUTHORIZED,
-        "server_error" => StatusCode::INTERNAL_SERVER_ERROR,
+    let status = match error.code {
+        OAuthErrorCode::InvalidClient => StatusCode::UNAUTHORIZED,
+        OAuthErrorCode::ServerError => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::BAD_REQUEST,
     };
     no_store(
         status,
-        json!({ "error": error.error, "error_description": error.description }),
+        json!({ "error": error.code.as_str(), "error_description": error.description }),
     )
 }
 
@@ -103,10 +103,10 @@ async fn register(State(state): State<AppState>, body: Bytes) -> Response {
     let registration: ClientRegistration = match serde_json::from_slice(&body) {
         Ok(registration) => registration,
         Err(error) => {
-            return oauth_error(OAuthError {
-                error: "invalid_client_metadata",
-                description: error.to_string(),
-            })
+            return oauth_error(OAuthError::new(
+                OAuthErrorCode::InvalidClientMetadata,
+                error.to_string(),
+            ))
         }
     };
     match state.oauth.register(registration).await {
@@ -123,19 +123,30 @@ async fn token(
     let mut request = match form {
         Ok(Form(request)) => request,
         Err(rejection) => {
-            return oauth_error(OAuthError {
-                error: "invalid_request",
-                description: rejection.body_text(),
-            })
+            return oauth_error(OAuthError::new(
+                OAuthErrorCode::InvalidRequest,
+                rejection.body_text(),
+            ))
         }
     };
-    if let Some((client_id, client_secret)) = basic_credentials(&headers) {
+    let basic = basic_credentials(&headers);
+    let used_basic = basic.is_some();
+    if let Some((client_id, client_secret)) = basic {
         request.client_id = Some(client_id);
         request.client_secret = Some(client_secret);
     }
     match state.oauth.exchange(request).await {
         Ok(tokens) => no_store(StatusCode::OK, json!(tokens)),
-        Err(error) => oauth_error(error),
+        Err(error) => {
+            let invalid_client = error.code == OAuthErrorCode::InvalidClient;
+            let mut response = oauth_error(error);
+            if invalid_client && used_basic {
+                response
+                    .headers_mut()
+                    .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Basic"));
+            }
+            response
+        }
     }
 }
 

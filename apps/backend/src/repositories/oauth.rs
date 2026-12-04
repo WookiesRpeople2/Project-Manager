@@ -39,6 +39,8 @@ pub struct Grant {
     pub access_expires_at: DateTime<Utc>,
     pub refresh_token_hash: String,
     pub refresh_expires_at: DateTime<Utc>,
+    /// The refresh token this grant's current one replaced, kept to detect replays.
+    pub previous_refresh_token_hash: Option<String>,
 }
 
 #[async_trait::async_trait]
@@ -54,6 +56,11 @@ pub trait OAuthRepository: Send + Sync {
     /// Replaces the grant's tokens only while `previous_refresh_hash` is still current,
     /// so two concurrent refreshes with the same token cannot both succeed.
     async fn rotate_grant(&self, previous_refresh_hash: &str, grant: &Grant) -> AppResult<bool>;
+    /// Revokes the grant whose previous refresh token is this one; returns whether one existed.
+    async fn delete_grant_by_previous_refresh_token(
+        &self,
+        refresh_token_hash: &str,
+    ) -> AppResult<bool>;
 }
 
 #[derive(Clone)]
@@ -88,13 +95,14 @@ type GrantRow = (
     DateTime<Utc>,
     String,
     DateTime<Utc>,
+    Option<String>,
 );
 
 const GRANT_COLUMNS: &str = "id, client_id, user_id, scope, resource, access_token_hash, \
-    access_expires_at, refresh_token_hash, refresh_expires_at";
+    access_expires_at, refresh_token_hash, refresh_expires_at, previous_refresh_token_hash";
 
 fn grant(
-    (id, client_id, user_id, scope, resource, access, access_exp, refresh, refresh_exp): GrantRow,
+    (id, client_id, user_id, scope, resource, access, access_exp, refresh, refresh_exp, previous): GrantRow,
 ) -> Grant {
     Grant {
         id,
@@ -106,6 +114,7 @@ fn grant(
         access_expires_at: access_exp,
         refresh_token_hash: refresh,
         refresh_expires_at: refresh_exp,
+        previous_refresh_token_hash: previous,
     }
 }
 
@@ -241,7 +250,8 @@ impl OAuthRepository for PgOAuthRepository {
         let result = sqlx::query(
             "UPDATE oauth_grants
              SET access_token_hash = $3, access_expires_at = $4,
-                 refresh_token_hash = $5, refresh_expires_at = $6
+                 refresh_token_hash = $5, refresh_expires_at = $6,
+                 previous_refresh_token_hash = $2
              WHERE id = $1 AND refresh_token_hash = $2",
         )
         .bind(grant.id)
@@ -253,5 +263,16 @@ impl OAuthRepository for PgOAuthRepository {
         .execute(&self.db)
         .await?;
         Ok(result.rows_affected() == 1)
+    }
+
+    async fn delete_grant_by_previous_refresh_token(
+        &self,
+        refresh_token_hash: &str,
+    ) -> AppResult<bool> {
+        let result = sqlx::query("DELETE FROM oauth_grants WHERE previous_refresh_token_hash = $1")
+            .bind(refresh_token_hash)
+            .execute(&self.db)
+            .await?;
+        Ok(result.rows_affected() > 0)
     }
 }

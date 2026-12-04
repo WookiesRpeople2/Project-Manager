@@ -80,7 +80,7 @@ export const LoginPage = () => {
           )}
           <p className="my-4 text-muted-foreground">
             No account?{' '}
-            <Link to="/register" className="text-brand hover:underline">
+            <Link to="/register" search={{ redirect }} className="text-brand hover:underline">
               Create one
             </Link>
           </p>

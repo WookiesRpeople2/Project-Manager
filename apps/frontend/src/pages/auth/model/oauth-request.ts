@@ -13,15 +13,6 @@ export const oauthRequestSchema = z.object({
   resource: optionalText,
 })
 
-export type OAuthRequest = z.infer<typeof oauthRequestSchema>
-
-export const redirectSearchSchema = z.object({
-  redirect: optionalText,
-})
-
-export const safeRedirect = (target: string | undefined): string =>
-  target?.startsWith('/') && !target.startsWith('//') && !target.includes('\\') ? target : '/'
-
 export const redirectDestination = (uri: string): string => {
   try {
     const url = new URL(uri)

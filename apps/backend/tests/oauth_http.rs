@@ -52,12 +52,15 @@ async fn an_unauthenticated_mcp_request_points_the_client_at_the_resource_metada
     )
     .await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        reply.headers[header::WWW_AUTHENTICATE],
-        format!(
-            "Bearer resource_metadata=\"{ORIGIN}/.well-known/oauth-protected-resource/api/mcp\", scope=\"mcp\""
-        )
+    let challenge = reply.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(challenge.starts_with("Bearer "), "{challenge}");
+    assert!(
+        challenge.contains(&format!(
+            "resource_metadata=\"{ORIGIN}/.well-known/oauth-protected-resource/api/mcp\""
+        )),
+        "{challenge}"
     );
+    assert!(challenge.contains("scope=\"mcp\""), "{challenge}");
 
     let reply = send(
         &app(),
@@ -249,6 +252,22 @@ async fn token_errors_use_the_oauth_error_format() {
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
     assert_eq!(reply.body["error"], "invalid_client");
     assert!(reply.body["error_description"].is_string());
+
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let basic = send(
+        &app(),
+        Request::post("/api/oauth/token")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(
+                header::AUTHORIZATION,
+                format!("Basic {}", STANDARD.encode("pmc_unknown:secret")),
+            )
+            .body(Body::from("grant_type=authorization_code"))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(basic.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(basic.headers[header::WWW_AUTHENTICATE], "Basic");
 }
 
 #[tokio::test]

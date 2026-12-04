@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
     access_expires_at TIMESTAMPTZ NOT NULL,
     refresh_token_hash TEXT NOT NULL UNIQUE,
     refresh_expires_at TIMESTAMPTZ NOT NULL,
+    previous_refresh_token_hash TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS oauth_grants_user_idx ON oauth_grants (user_id);
+CREATE INDEX IF NOT EXISTS oauth_grants_previous_refresh_idx ON oauth_grants (previous_refresh_token_hash);

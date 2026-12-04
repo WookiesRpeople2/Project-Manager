@@ -6,7 +6,7 @@
 //! Tokens are opaque random strings; only their SHA-256 hashes are stored, so a
 //! database leak does not leak usable credentials, and deleting a grant revokes it.
 
-use std::sync::Arc;
+use std::{ops::RangeInclusive, sync::Arc};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Duration, Utc};
@@ -16,7 +16,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::{
-    error::AppResult,
+    error::{AppError, AppResult},
     models::{OAuthAuthorizationRequest, OAuthConsent},
     repositories::oauth::{AuthorizationCode, Grant, OAuthClient, OAuthRepository},
     services::notifications::hash_token,
@@ -24,6 +24,8 @@ use crate::{
 
 pub const MCP_PATH: &str = "/api/mcp";
 pub const MCP_SCOPE: &str = "mcp";
+pub const PROTECTED_RESOURCE_PATH: &str = "/.well-known/oauth-protected-resource";
+pub const GRANT_TYPES: [&str; 2] = ["authorization_code", "refresh_token"];
 
 const CODE_TTL: Duration = Duration::minutes(5);
 const ACCESS_TOKEN_TTL: Duration = Duration::hours(1);
@@ -32,17 +34,10 @@ const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
 const MAX_REDIRECT_URIS: usize = 10;
 const MAX_URI_LENGTH: usize = 2000;
 const MAX_CLIENT_NAME_LENGTH: usize = 200;
-const BLOCKED_SCHEMES: &[&str] = &[
-    "javascript",
-    "data",
-    "file",
-    "vbscript",
-    "blob",
-    "about",
-    "ftp",
-    "ws",
-    "wss",
-];
+/// RFC 7636 bounds for both the code verifier and its S256 challenge.
+const PKCE_LENGTH: RangeInclusive<usize> = 43..=128;
+/// Private-use schemes of MCP clients that predate reverse-domain schemes (RFC 8252 §7.1).
+const NATIVE_APP_SCHEMES: &[&str] = &["cursor", "vscode", "vscode-insiders", "windsurf", "zed"];
 
 pub const AUTH_METHOD_NONE: &str = "none";
 pub const AUTH_METHODS: &[&str] = &[
@@ -97,29 +92,68 @@ pub struct TokenResponse {
     pub scope: String,
 }
 
+/// Error codes from RFC 6749 §4.1.2.1 and §5.2, RFC 7591 §3.2.2 and RFC 8707 §2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OAuthErrorCode {
+    InvalidRequest,
+    InvalidClient,
+    InvalidGrant,
+    UnsupportedGrantType,
+    UnsupportedResponseType,
+    AccessDenied,
+    InvalidTarget,
+    InvalidRedirectUri,
+    InvalidClientMetadata,
+    ServerError,
+}
+
+impl OAuthErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidRequest => "invalid_request",
+            Self::InvalidClient => "invalid_client",
+            Self::InvalidGrant => "invalid_grant",
+            Self::UnsupportedGrantType => "unsupported_grant_type",
+            Self::UnsupportedResponseType => "unsupported_response_type",
+            Self::AccessDenied => "access_denied",
+            Self::InvalidTarget => "invalid_target",
+            Self::InvalidRedirectUri => "invalid_redirect_uri",
+            Self::InvalidClientMetadata => "invalid_client_metadata",
+            Self::ServerError => "server_error",
+        }
+    }
+}
+
 /// An OAuth error response (RFC 6749 §5.2 / RFC 7591 §3.2.2).
 #[derive(Debug, PartialEq, Eq)]
 pub struct OAuthError {
-    pub error: &'static str,
+    pub code: OAuthErrorCode,
     pub description: String,
 }
 
 impl OAuthError {
-    fn new(error: &'static str, description: impl Into<String>) -> Self {
+    pub fn new(code: OAuthErrorCode, description: impl Into<String>) -> Self {
         Self {
-            error,
+            code,
             description: description.into(),
         }
     }
 
     fn invalid_grant(description: impl Into<String>) -> Self {
-        Self::new("invalid_grant", description)
+        Self::new(OAuthErrorCode::InvalidGrant, description)
     }
 
-    fn server_error(error: crate::error::AppError) -> Self {
-        tracing::error!("oauth storage error: {error}");
-        Self::new("server_error", "the authorization server failed")
+    fn server_error(error: AppError) -> Self {
+        log_storage_error(&error);
+        Self::new(
+            OAuthErrorCode::ServerError,
+            "the authorization server failed",
+        )
     }
+}
+
+fn log_storage_error(error: &AppError) {
+    tracing::error!("oauth storage error: {error}");
 }
 
 /// The request cannot be redirected back to the client (unknown client or redirect URI),
@@ -167,10 +201,7 @@ impl OAuth {
     }
 
     pub fn resource_metadata_url(&self) -> String {
-        format!(
-            "{}/.well-known/oauth-protected-resource{MCP_PATH}",
-            self.issuer
-        )
+        format!("{}{PROTECTED_RESOURCE_PATH}{MCP_PATH}", self.issuer)
     }
 
     pub async fn register(
@@ -180,13 +211,16 @@ impl OAuth {
         let redirect_uris = registration.redirect_uris.unwrap_or_default();
         if redirect_uris.is_empty() || redirect_uris.len() > MAX_REDIRECT_URIS {
             return Err(OAuthError::new(
-                "invalid_redirect_uri",
+                OAuthErrorCode::InvalidRedirectUri,
                 format!("register between 1 and {MAX_REDIRECT_URIS} redirect_uris"),
             ));
         }
         for uri in &redirect_uris {
             allowed_redirect(uri).map_err(|reason| {
-                OAuthError::new("invalid_redirect_uri", format!("{uri}: {reason}"))
+                OAuthError::new(
+                    OAuthErrorCode::InvalidRedirectUri,
+                    format!("{uri}: {reason}"),
+                )
             })?;
         }
         let auth_method = registration
@@ -194,7 +228,7 @@ impl OAuth {
             .unwrap_or_else(|| AUTH_METHOD_NONE.into());
         if !AUTH_METHODS.contains(&auth_method.as_str()) {
             return Err(OAuthError::new(
-                "invalid_client_metadata",
+                OAuthErrorCode::InvalidClientMetadata,
                 format!("unsupported token_endpoint_auth_method: {auth_method}"),
             ));
         }
@@ -228,7 +262,7 @@ impl OAuth {
             client_name: client.name,
             redirect_uris: client.redirect_uris,
             token_endpoint_auth_method: client.auth_method,
-            grant_types: ["authorization_code", "refresh_token"],
+            grant_types: GRANT_TYPES,
             response_types: ["code"],
         })
     }
@@ -247,13 +281,7 @@ impl OAuth {
             error_redirect: self
                 .validate_parameters(request)
                 .err()
-                .map(|(error, description)| {
-                    self.redirect(
-                        &valid.redirect_uri,
-                        request,
-                        &[("error", error), ("error_description", description)],
-                    )
-                }),
+                .map(|error| self.error_redirect(&valid.redirect_uri, request, &error)),
         })
     }
 
@@ -265,18 +293,15 @@ impl OAuth {
         approve: bool,
     ) -> Result<String, InvalidAuthorization> {
         let valid = self.validate_client(request).await?;
-        let error = |error: &str, description: &str| {
-            self.redirect(
-                &valid.redirect_uri,
-                request,
-                &[("error", error), ("error_description", description)],
-            )
-        };
-        if let Err((code, description)) = self.validate_parameters(request) {
-            return Ok(error(code, description));
+        let refuse = |error: OAuthError| self.error_redirect(&valid.redirect_uri, request, &error);
+        if let Err(error) = self.validate_parameters(request) {
+            return Ok(refuse(error));
         }
         if !approve {
-            return Ok(error("access_denied", "the user denied access"));
+            return Ok(refuse(OAuthError::new(
+                OAuthErrorCode::AccessDenied,
+                "the user denied access",
+            )));
         }
         let code = random_token("");
         let stored = AuthorizationCode {
@@ -290,28 +315,26 @@ impl OAuth {
             expires_at: (self.clock)() + CODE_TTL,
         };
         if let Err(storage) = self.repository.insert_code(&stored).await {
-            tracing::error!("oauth storage error: {storage}");
-            return Ok(error("server_error", "the authorization server failed"));
+            return Ok(refuse(OAuthError::server_error(storage)));
         }
         Ok(self.redirect(&valid.redirect_uri, request, &[("code", &code)]))
     }
 
     pub async fn exchange(&self, request: TokenRequest) -> Result<TokenResponse, OAuthError> {
-        let client_id = request
-            .client_id
-            .as_deref()
-            .ok_or_else(|| OAuthError::new("invalid_client", "client_id is required"))?;
+        let client_id = request.client_id.as_deref().ok_or_else(|| {
+            OAuthError::new(OAuthErrorCode::InvalidClient, "client_id is required")
+        })?;
         let client = self
             .repository
             .client(client_id)
             .await
             .map_err(OAuthError::server_error)?
-            .ok_or_else(|| OAuthError::new("invalid_client", "unknown client"))?;
+            .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidClient, "unknown client"))?;
         if let Some(secret_hash) = &client.secret_hash {
             let presented = request.client_secret.as_deref().map(hash_token);
             if presented.as_ref() != Some(secret_hash) {
                 return Err(OAuthError::new(
-                    "invalid_client",
+                    OAuthErrorCode::InvalidClient,
                     "client authentication failed",
                 ));
             }
@@ -319,7 +342,7 @@ impl OAuth {
         if let Some(resource) = request.resource.as_deref() {
             if !self.is_resource(resource) {
                 return Err(OAuthError::new(
-                    "invalid_target",
+                    OAuthErrorCode::InvalidTarget,
                     "tokens are only issued for this server's MCP endpoint",
                 ));
             }
@@ -328,7 +351,7 @@ impl OAuth {
             Some("authorization_code") => self.redeem_code(&client, &request).await,
             Some("refresh_token") => self.refresh(&client, &request).await,
             _ => Err(OAuthError::new(
-                "unsupported_grant_type",
+                OAuthErrorCode::UnsupportedGrantType,
                 "use authorization_code or refresh_token",
             )),
         }
@@ -354,7 +377,7 @@ impl OAuth {
         let code = request
             .code
             .as_deref()
-            .ok_or_else(|| OAuthError::new("invalid_request", "code is required"))?;
+            .ok_or_else(|| OAuthError::new(OAuthErrorCode::InvalidRequest, "code is required"))?;
         let stored = self
             .repository
             .take_code(&hash_token(code))
@@ -377,7 +400,7 @@ impl OAuth {
             return Err(OAuthError::invalid_grant("redirect_uri does not match"));
         }
         let verifier = request.code_verifier.as_deref().unwrap_or_default();
-        if !(43..=128).contains(&verifier.len())
+        if !PKCE_LENGTH.contains(&verifier.len())
             || pkce_challenge(verifier) != stored.code_challenge
         {
             return Err(OAuthError::invalid_grant("PKCE verification failed"));
@@ -396,34 +419,51 @@ impl OAuth {
         client: &OAuthClient,
         request: &TokenRequest,
     ) -> Result<TokenResponse, OAuthError> {
-        let presented = request
-            .refresh_token
-            .as_deref()
-            .ok_or_else(|| OAuthError::new("invalid_request", "refresh_token is required"))?;
-        let previous_hash = hash_token(presented);
-        let current = self
+        let presented = request.refresh_token.as_deref().ok_or_else(|| {
+            OAuthError::new(OAuthErrorCode::InvalidRequest, "refresh_token is required")
+        })?;
+        let presented_hash = hash_token(presented);
+        let Some(current) = self
             .repository
-            .grant_by_refresh_token(&previous_hash)
+            .grant_by_refresh_token(&presented_hash)
             .await
             .map_err(OAuthError::server_error)?
-            .filter(|grant| grant.client_id == client.id)
-            .filter(|grant| grant.refresh_expires_at > (self.clock)())
-            .ok_or_else(|| {
-                OAuthError::invalid_grant("unknown, expired or rotated refresh token")
-            })?;
-        let (grant, response) =
+        else {
+            return Err(self.reject_replayed_refresh(&presented_hash).await);
+        };
+        if current.client_id != client.id || current.refresh_expires_at <= (self.clock)() {
+            return Err(OAuthError::invalid_grant(
+                "unknown or expired refresh token",
+            ));
+        }
+        let (mut grant, response) =
             self.new_tokens(current.id, client, current.user_id, &current.scope);
+        grant.previous_refresh_token_hash = Some(presented_hash.clone());
         let rotated = self
             .repository
-            .rotate_grant(&previous_hash, &grant)
+            .rotate_grant(&presented_hash, &grant)
             .await
             .map_err(OAuthError::server_error)?;
         if !rotated {
-            return Err(OAuthError::invalid_grant(
-                "the refresh token was already used",
-            ));
+            return Err(self.reject_replayed_refresh(&presented_hash).await);
         }
         Ok(response)
+    }
+
+    /// A refresh token that was already rotated away means it leaked or a client misbehaved,
+    /// so the grant it belonged to is revoked (OAuth 2.1 §4.3.1).
+    async fn reject_replayed_refresh(&self, presented_hash: &str) -> OAuthError {
+        match self
+            .repository
+            .delete_grant_by_previous_refresh_token(presented_hash)
+            .await
+        {
+            Ok(true) => OAuthError::invalid_grant(
+                "the refresh token was already used; the authorization was revoked",
+            ),
+            Ok(false) => OAuthError::invalid_grant("unknown or expired refresh token"),
+            Err(error) => OAuthError::server_error(error),
+        }
     }
 
     fn new_tokens(
@@ -446,6 +486,7 @@ impl OAuth {
             access_expires_at: now + ACCESS_TOKEN_TTL,
             refresh_token_hash: hash_token(&refresh_token),
             refresh_expires_at: now + REFRESH_TOKEN_TTL,
+            previous_refresh_token_hash: None,
         };
         let response = TokenResponse {
             access_token,
@@ -471,7 +512,7 @@ impl OAuth {
             .client(client_id)
             .await
             .map_err(|error| {
-                tracing::error!("oauth storage error: {error}");
+                log_storage_error(&error);
                 invalid("The authorization server failed. Try again.")
             })?
             .ok_or_else(|| invalid("This app is not registered. Reconnect it from the app."))?;
@@ -493,19 +534,19 @@ impl OAuth {
         })
     }
 
-    fn validate_parameters(
-        &self,
-        request: &OAuthAuthorizationRequest,
-    ) -> Result<(), (&'static str, &'static str)> {
+    fn validate_parameters(&self, request: &OAuthAuthorizationRequest) -> Result<(), OAuthError> {
         if request.response_type.as_deref() != Some("code") {
-            return Err(("unsupported_response_type", "response_type must be code"));
+            return Err(OAuthError::new(
+                OAuthErrorCode::UnsupportedResponseType,
+                "response_type must be code",
+            ));
         }
         let challenge = request.code_challenge.as_deref().unwrap_or_default();
         if request.code_challenge_method.as_deref() != Some("S256")
-            || !(43..=128).contains(&challenge.len())
+            || !PKCE_LENGTH.contains(&challenge.len())
         {
-            return Err((
-                "invalid_request",
+            return Err(OAuthError::new(
+                OAuthErrorCode::InvalidRequest,
                 "PKCE with code_challenge_method=S256 is required",
             ));
         }
@@ -514,8 +555,8 @@ impl OAuth {
             .as_deref()
             .is_some_and(|resource| !self.is_resource(resource))
         {
-            return Err((
-                "invalid_target",
+            return Err(OAuthError::new(
+                OAuthErrorCode::InvalidTarget,
                 "tokens are only issued for this server's MCP endpoint",
             ));
         }
@@ -524,6 +565,22 @@ impl OAuth {
 
     fn is_resource(&self, resource: &str) -> bool {
         canonical(resource).is_some_and(|resource| Some(resource) == canonical(&self.resource()))
+    }
+
+    fn error_redirect(
+        &self,
+        redirect_uri: &str,
+        request: &OAuthAuthorizationRequest,
+        error: &OAuthError,
+    ) -> String {
+        self.redirect(
+            redirect_uri,
+            request,
+            &[
+                ("error", error.code.as_str()),
+                ("error_description", &error.description),
+            ],
+        )
     }
 
     fn redirect(
@@ -566,7 +623,8 @@ fn is_local_redirect(uri: &str) -> bool {
     Url::parse(uri).is_ok_and(|url| url.scheme() != "https")
 }
 
-/// Redirect URIs must be HTTPS, HTTP on a loopback host, or a native app's private-use scheme
+/// Redirect URIs must be HTTPS, HTTP on a loopback host, or a native app's private-use scheme:
+/// a reverse-domain scheme (`com.example.app:/callback`) or a known MCP client's scheme
 /// (Cursor and VS Code redirect to `cursor://…` / `vscode://…`).
 fn allowed_redirect(uri: &str) -> Result<(), &'static str> {
     if uri.len() > MAX_URI_LENGTH {
@@ -580,8 +638,8 @@ fn allowed_redirect(uri: &str) -> Result<(), &'static str> {
         "https" => Ok(()),
         "http" if is_loopback(&url) => Ok(()),
         "http" => Err("plain http is only allowed for localhost"),
-        scheme if BLOCKED_SCHEMES.contains(&scheme) => Err("scheme not allowed"),
-        _ => Ok(()),
+        scheme if scheme.contains('.') || NATIVE_APP_SCHEMES.contains(&scheme) => Ok(()),
+        _ => Err("use https, http on localhost, or a reverse-domain app scheme"),
     }
 }
 
