@@ -1,5 +1,5 @@
-mod mcp;
 pub mod auth;
+mod mcp;
 mod openapi;
 pub mod router;
 mod routes;

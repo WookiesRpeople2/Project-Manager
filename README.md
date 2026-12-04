@@ -57,9 +57,11 @@ The backend exposes a Streamable HTTP MCP endpoint at `POST /api/mcp`. Authentic
 
 | Tool | Purpose |
 | --- | --- |
-| `list_projects` | Projects you belong to |
-| `list_columns` | Board columns for a project |
-| `create_task` | Create a task (`column_id` optional → first column) |
+| `list_projects` / `create_project` | Projects you belong to / create one you own |
+| `list_columns` / `create_column` | Board columns |
+| `list_sprints` / `create_sprint` / `create_sprint_objective` | Sprints and objectives |
+| `list_features` / `create_feature` | Feature labels |
+| `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids`) |
 
 Example Cursor / Claude Desktop HTTP MCP config:
 
@@ -84,8 +86,7 @@ Example Cursor / Claude Desktop HTTP MCP config:
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
 - **Multi-user** — invite members by email; shared realtime board
-
-- **MCP** — create tasks from agent clients through the Rust API
+- **MCP** — create projects, sprints, features, and tasks from agent clients through the Rust API
 
 ### Discord task commands
 

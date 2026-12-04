@@ -10,27 +10,33 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use chrono::NaiveDate;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
-    http::auth::AuthUser,
     error::AppError,
-    models::CreateTaskRequest,
+    http::auth::AuthUser,
     http::routes::{
-        projects::{member_projects, project_columns},
+        features::{insert_feature, project_features, CreateFeatureRequest},
+        projects::{insert_column, insert_project, member_projects, project_columns},
+        sprints::{insert_objective, insert_sprint, project_sprints},
     },
     http::state::AppState,
+    models::{
+        CreateColumnRequest, CreateObjectiveRequest, CreateProjectRequest, CreateSprintRequest,
+        CreateTaskRequest,
+    },
     vocabulary::TaskPriority,
 };
 
 /// Newest first; the first entry is offered when the client asks for an unknown version.
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 
-const INSTRUCTIONS: &str = "Create Project Manager tasks. Call list_projects to find a project, \
-list_columns to see its board columns, then create_task. create_task puts the task in the \
-first column when column_id is omitted.";
+const INSTRUCTIONS: &str = "Manage Project Manager boards over MCP. Prefer list_* tools before \
+create_* ones. create_task puts the task in the first column when column_id is omitted. \
+Sprint dates use YYYY-MM-DD.";
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -102,6 +108,7 @@ fn initialize(params: &Value) -> Value {
 
 fn tool_definitions() -> Value {
     let uuid = json!({ "type": "string", "format": "uuid" });
+    let date = json!({ "type": "string", "format": "date", "description": "YYYY-MM-DD" });
     let priorities: Vec<&str> = TaskPriority::ALL.iter().map(|p| p.as_str()).collect();
     json!([
         {
@@ -110,6 +117,18 @@ fn tool_definitions() -> Value {
             "description": "List the projects you are a member of.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "create_project",
+            "title": "Create project",
+            "description": "Create a project you own with the default board columns.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "name": { "type": "string", "minLength": 1 } },
+                "required": ["name"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
         },
         {
             "name": "list_columns",
@@ -124,6 +143,100 @@ fn tool_definitions() -> Value {
             "annotations": { "readOnlyHint": true },
         },
         {
+            "name": "create_column",
+            "title": "Create board column",
+            "description": "Append a column to a project's board.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": uuid,
+                    "name": { "type": "string", "minLength": 1 },
+                },
+                "required": ["project_id", "name"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
+        },
+        {
+            "name": "list_sprints",
+            "title": "List sprints",
+            "description": "List a project's sprints with objectives (active first).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project_id": uuid },
+                "required": ["project_id"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "create_sprint",
+            "title": "Create sprint",
+            "description": "Create a sprint. Optional objectives become sprint goals.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": uuid,
+                    "name": { "type": "string", "minLength": 1 },
+                    "goal": { "type": "string" },
+                    "starts_on": date,
+                    "ends_on": date,
+                    "objectives": {
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1 },
+                    },
+                },
+                "required": ["project_id", "name"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
+        },
+        {
+            "name": "create_sprint_objective",
+            "title": "Create sprint objective",
+            "description": "Add an objective to an existing sprint.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": uuid,
+                    "sprint_id": uuid,
+                    "title": { "type": "string", "minLength": 1 },
+                },
+                "required": ["project_id", "sprint_id", "title"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
+        },
+        {
+            "name": "list_features",
+            "title": "List features",
+            "description": "List a project's features.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project_id": uuid },
+                "required": ["project_id"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "create_feature",
+            "title": "Create feature",
+            "description": "Create a feature label on a project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": uuid,
+                    "name": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string" },
+                    "color": { "type": "string", "description": "CSS color, default #0D9488" },
+                },
+                "required": ["project_id", "name"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false },
+        },
+        {
             "name": "create_task",
             "title": "Create task",
             "description": "Create a task on a project's board. Omit column_id to use the first column.",
@@ -135,6 +248,8 @@ fn tool_definitions() -> Value {
                     "column_id": uuid,
                     "description": { "type": "string", "description": "Markdown" },
                     "priority": { "type": "string", "enum": priorities, "default": "medium" },
+                    "sprint_id": uuid,
+                    "feature_ids": { "type": "array", "items": uuid },
                 },
                 "required": ["project_id", "title"],
                 "additionalProperties": false,
@@ -163,12 +278,55 @@ struct ProjectArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct CreateProjectArgs {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateColumnArgs {
+    project_id: Uuid,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateSprintArgs {
+    project_id: Uuid,
+    name: String,
+    goal: Option<String>,
+    starts_on: Option<NaiveDate>,
+    ends_on: Option<NaiveDate>,
+    objectives: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateObjectiveArgs {
+    project_id: Uuid,
+    sprint_id: Uuid,
+    title: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateFeatureArgs {
+    project_id: Uuid,
+    name: String,
+    description: Option<String>,
+    color: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CreateTaskArgs {
     project_id: Uuid,
     title: String,
     column_id: Option<Uuid>,
     description: Option<String>,
     priority: Option<TaskPriority>,
+    sprint_id: Option<Uuid>,
+    feature_ids: Option<Vec<Uuid>>,
 }
 
 async fn call_tool(state: &AppState, user: &AuthUser, params: Value) -> RpcResult {
@@ -176,7 +334,14 @@ async fn call_tool(state: &AppState, user: &AuthUser, params: Value) -> RpcResul
         serde_json::from_value(params).map_err(|e| (INVALID_PARAMS, e.to_string()))?;
     let outcome = match call.name.as_str() {
         "list_projects" => list_projects(state, user, call.arguments).await,
+        "create_project" => create_project(state, user, call.arguments).await,
         "list_columns" => list_columns(state, user, call.arguments).await,
+        "create_column" => create_column(state, user, call.arguments).await,
+        "list_sprints" => list_sprints(state, user, call.arguments).await,
+        "create_sprint" => create_sprint(state, user, call.arguments).await,
+        "create_sprint_objective" => create_sprint_objective(state, user, call.arguments).await,
+        "list_features" => list_features(state, user, call.arguments).await,
+        "create_feature" => create_feature(state, user, call.arguments).await,
         "create_task" => create_task(state, user, call.arguments).await,
         other => return Err((INVALID_PARAMS, format!("unknown tool: {other}"))),
     };
@@ -221,10 +386,89 @@ async fn list_projects(state: &AppState, user: &AuthUser, args: Value) -> Result
     Ok(json!({ "projects": projects }))
 }
 
+async fn create_project(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let CreateProjectArgs { name } = arguments(args)?;
+    let project = insert_project(state, user, CreateProjectRequest { name }).await?;
+    Ok(json!({ "project": project }))
+}
+
 async fn list_columns(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
     let ProjectArgs { project_id } = arguments(args)?;
     let columns = project_columns(state, user, project_id).await?;
     Ok(json!({ "columns": columns }))
+}
+
+async fn create_column(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let CreateColumnArgs { project_id, name } = arguments(args)?;
+    let column = insert_column(state, user, project_id, CreateColumnRequest { name }).await?;
+    Ok(json!({ "column": column }))
+}
+
+async fn list_sprints(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let ProjectArgs { project_id } = arguments(args)?;
+    let sprints = project_sprints(state, user, project_id).await?;
+    Ok(json!({ "sprints": sprints }))
+}
+
+async fn create_sprint(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let args: CreateSprintArgs = arguments(args)?;
+    let sprint = insert_sprint(
+        state,
+        user,
+        args.project_id,
+        CreateSprintRequest {
+            name: args.name,
+            goal: args.goal,
+            starts_on: args.starts_on,
+            ends_on: args.ends_on,
+            objectives: args.objectives,
+        },
+    )
+    .await?;
+    Ok(json!({ "sprint": sprint }))
+}
+
+async fn create_sprint_objective(
+    state: &AppState,
+    user: &AuthUser,
+    args: Value,
+) -> Result<Value, AppError> {
+    let CreateObjectiveArgs {
+        project_id,
+        sprint_id,
+        title,
+    } = arguments(args)?;
+    let objective = insert_objective(
+        state,
+        user,
+        project_id,
+        sprint_id,
+        CreateObjectiveRequest { title },
+    )
+    .await?;
+    Ok(json!({ "objective": objective }))
+}
+
+async fn list_features(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let ProjectArgs { project_id } = arguments(args)?;
+    let features = project_features(state, user, project_id).await?;
+    Ok(json!({ "features": features }))
+}
+
+async fn create_feature(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
+    let args: CreateFeatureArgs = arguments(args)?;
+    let feature = insert_feature(
+        state,
+        user,
+        args.project_id,
+        CreateFeatureRequest {
+            name: args.name,
+            description: args.description,
+            color: args.color,
+        },
+    )
+    .await?;
+    Ok(json!({ "feature": feature }))
 }
 
 async fn create_task(state: &AppState, user: &AuthUser, args: Value) -> Result<Value, AppError> {
@@ -242,10 +486,13 @@ async fn create_task(state: &AppState, user: &AuthUser, args: Value) -> Result<V
         column_id,
         description: args.description,
         priority: args.priority,
-        feature_ids: None,
+        feature_ids: args.feature_ids,
         assignee_id: None,
-        sprint_id: None,
+        sprint_id: args.sprint_id,
     };
-    let task = state.tasks.create(user.id, args.project_id, request).await?;
+    let task = state
+        .tasks
+        .create(user.id, args.project_id, request)
+        .await?;
     Ok(json!({ "task": task }))
 }

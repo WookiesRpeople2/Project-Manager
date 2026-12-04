@@ -4,7 +4,12 @@ use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use project_manager::{auth, router, services::files::ObjectStore, state::AppState};
+use project_manager::{
+    http::{auth, router, state::AppState},
+    platform::files::ObjectStore,
+    repositories::notifications::PgNotificationRepository,
+    services::notifications::settings::AlertSettings,
+};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -14,8 +19,12 @@ fn offline_state() -> AppState {
         .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
         .region(aws_sdk_s3::config::Region::new("test"))
         .build();
+    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
     AppState {
-        db: sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap(),
+        events: Default::default(),
+        tasks: project_manager::services::tasks::Tasks::new(db.clone(), Default::default()),
+        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
+        db,
         jwt_secret: "test".into(),
         frontend_origin: "http://localhost".into(),
         github_client_id: None,
@@ -29,7 +38,6 @@ fn offline_state() -> AppState {
         integrations_secrets: None,
         oauth_states: Arc::default(),
         store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
-        hubs: Arc::default(),
     }
 }
 
@@ -100,7 +108,21 @@ async fn mcp_initialize_lists_tools_and_accepts_notifications() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["list_projects", "list_columns", "create_task"]);
+    assert_eq!(
+        names,
+        [
+            "list_projects",
+            "create_project",
+            "list_columns",
+            "create_column",
+            "list_sprints",
+            "create_sprint",
+            "create_sprint_objective",
+            "list_features",
+            "create_feature",
+            "create_task",
+        ]
+    );
 
     let (status, _) = mcp(
         Some(&auth),

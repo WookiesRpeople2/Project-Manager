@@ -79,6 +79,15 @@ pub async fn create_project(
     user: AuthUser,
     Json(body): Json<CreateProjectRequest>,
 ) -> AppResult<Json<Project>> {
+    Ok(Json(insert_project(&state, &user, body).await?))
+}
+
+/// Creates a project owned by the user with the default board columns.
+pub async fn insert_project(
+    state: &AppState,
+    user: &AuthUser,
+    body: CreateProjectRequest,
+) -> AppResult<Project> {
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()));
@@ -116,7 +125,7 @@ pub async fn create_project(
         .await?;
 
     tx.commit().await?;
-    Ok(Json(project))
+    Ok(project)
 }
 
 #[utoipa::path(get, path = "/api/projects/{project_id}", tag = "projects")]
@@ -310,7 +319,17 @@ pub async fn create_column(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateColumnRequest>,
 ) -> AppResult<Json<BoardColumn>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(insert_column(&state, &user, project_id, body).await?))
+}
+
+/// Inserts a column before the final workflow column and broadcasts it.
+pub async fn insert_column(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+    body: CreateColumnRequest,
+) -> AppResult<BoardColumn> {
+    require_member(state, project_id, user.id).await?;
     let name = validate_column_name(&body.name)?;
     let mut tx = state.db.begin().await?;
     lock_project_for_column_change(&mut tx, project_id).await?;
@@ -341,7 +360,7 @@ pub async fn create_column(
             column: col.clone(),
         },
     );
-    Ok(Json(col))
+    Ok(col)
 }
 
 fn position_before_last(last_positions: &[f64]) -> f64 {

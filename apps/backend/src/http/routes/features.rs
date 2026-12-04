@@ -32,7 +32,16 @@ pub async fn list_features(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
 ) -> AppResult<Json<Vec<Feature>>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(project_features(&state, &user, project_id).await?))
+}
+
+/// Features of a project the user is a member of.
+pub async fn project_features(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+) -> AppResult<Vec<Feature>> {
+    require_member(state, project_id, user.id).await?;
     let items = sqlx::query_as::<_, Feature>(
         "SELECT id, project_id, name, description, color, created_at
          FROM features WHERE project_id = $1 ORDER BY created_at",
@@ -40,7 +49,7 @@ pub async fn list_features(
     .bind(project_id)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(items))
+    Ok(items)
 }
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/features", tag = "features")]
@@ -50,7 +59,17 @@ pub async fn create_feature(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateFeatureRequest>,
 ) -> AppResult<Json<Feature>> {
-    require_member(&state, project_id, user.id).await?;
+    Ok(Json(insert_feature(&state, &user, project_id, body).await?))
+}
+
+/// Creates a feature for a project member and broadcasts it.
+pub async fn insert_feature(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+    body: CreateFeatureRequest,
+) -> AppResult<Feature> {
+    require_member(state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()));
@@ -74,7 +93,7 @@ pub async fn create_feature(
             feature: item.clone(),
         },
     );
-    Ok(Json(item))
+    Ok(item)
 }
 
 #[utoipa::path(
