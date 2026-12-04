@@ -2,8 +2,9 @@ import {
   closestCorners,
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   pointerWithin,
+  TouchSensor,
   useSensor,
   useSensors,
   type CollisionDetection,
@@ -11,6 +12,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
+import { cn } from 'cn'
 import { useMemo, useRef, useState } from 'react'
 
 import type { ProjectBoard, Task } from '@/shared/api'
@@ -33,7 +35,9 @@ const detectCollisions: CollisionDetection = (args) => {
   return overCard === undefined ? pointerHits : [overCard]
 }
 
-const ACTIVATION = { activationConstraint: { distance: 6 } }
+const MOUSE_ACTIVATION = { activationConstraint: { distance: 6 } }
+const TOUCH_HOLD_ACTIVATION = { activationConstraint: { delay: 250, tolerance: 8 } }
+const AUTO_SCROLL = { acceleration: 5 }
 
 interface PendingMove {
   taskId: string
@@ -72,7 +76,10 @@ export const TaskBoard = ({
   onDeleteTask,
   onAddTask,
 }: Props) => {
-  const sensors = useSensors(useSensor(PointerSensor, ACTIVATION))
+  const sensors = useSensors(
+    useSensor(MouseSensor, MOUSE_ACTIVATION),
+    useSensor(TouchSensor, TOUCH_HOLD_ACTIVATION),
+  )
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeWidth, setActiveWidth] = useState<number | null>(null)
   const [activeHeight, setActiveHeight] = useState<number | null>(null)
@@ -183,13 +190,19 @@ export const TaskBoard = ({
   return (
     <DndContext
       sensors={sensors}
+      autoScroll={AUTO_SCROLL}
       collisionDetection={detectCollisions}
       onDragStart={startDrag}
       onDragOver={overDrag}
       onDragCancel={cancelDrag}
       onDragEnd={endDrag}
     >
-      <div className="scrollbar-none flex min-h-0 w-full flex-1 items-stretch gap-[0.9rem] overflow-x-auto px-6 pt-4 pb-7">
+      <div
+        className={cn(
+          'scrollbar-none flex min-h-0 w-full flex-1 scroll-px-4 items-stretch gap-[0.9rem] overflow-x-auto overscroll-x-contain px-4 pt-4 pb-7 md:px-6',
+          activeId === null && 'snap-x snap-mandatory md:snap-none',
+        )}
+      >
         {columns.map((column) => (
           <BoardColumn
             key={column.id}
@@ -212,7 +225,7 @@ export const TaskBoard = ({
               activeTask.assignee_id === null ? undefined : membersById.get(activeTask.assignee_id)
             }
             commitCount={commitCounts.get(activeTask.id) ?? 0}
-            className="cursor-grabbing border-border-strong shadow-panel"
+            className="scale-[1.02] cursor-grabbing border-border-strong shadow-panel transition-transform duration-150 ease-[var(--ease-out)] motion-reduce:transition-none starting:scale-100"
             style={{ width: activeWidth ?? undefined }}
           />
         )}

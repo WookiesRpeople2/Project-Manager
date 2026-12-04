@@ -206,7 +206,7 @@ export interface paths {
         delete: operations["delete_column"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["update_column"];
         trace?: never;
     };
     "/api/projects/{project_id}/commit-counts": {
@@ -1150,6 +1150,10 @@ export interface components {
             /** @enum {string} */
             type: "column.created";
         } | {
+            column: components["schemas"]["BoardColumn"];
+            /** @enum {string} */
+            type: "column.updated";
+        } | {
             /** Format: uuid */
             column_id: string;
             /** @enum {string} */
@@ -1475,6 +1479,11 @@ export interface components {
             details: string;
             goal: string;
         };
+        UpdateColumnRequest: {
+            name?: string | null;
+            /** Format: double */
+            position?: number | null;
+        };
         UpdateDocumentRequest: {
             content?: string | null;
             /** Format: uuid */
@@ -1651,6 +1660,7 @@ export type TaskCommitCount = components['schemas']['TaskCommitCount'];
 export type TaskMockup = components['schemas']['TaskMockup'];
 export type TaskPriority = components['schemas']['TaskPriority'];
 export type TaskSpec = components['schemas']['TaskSpec'];
+export type UpdateColumnRequest = components['schemas']['UpdateColumnRequest'];
 export type UpdateDocumentRequest = components['schemas']['UpdateDocumentRequest'];
 export type UpdateFeatureRequest = components['schemas']['UpdateFeatureRequest'];
 export type UpdateFolderRequest = components['schemas']['UpdateFolderRequest'];
@@ -2220,6 +2230,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_column: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                column_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateColumnRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardColumn"];
                 };
             };
             /** @description Error */

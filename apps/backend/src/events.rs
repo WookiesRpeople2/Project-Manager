@@ -18,6 +18,8 @@ pub enum ProjectEvent {
     },
     #[serde(rename = "column.created")]
     ColumnCreated { column: BoardColumn },
+    #[serde(rename = "column.updated")]
+    ColumnUpdated { column: BoardColumn },
     #[serde(rename = "column.deleted")]
     ColumnDeleted { column_id: Uuid },
     #[serde(rename = "commit.linked")]

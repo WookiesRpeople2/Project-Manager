@@ -325,6 +325,12 @@ pub struct CreateColumnRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateColumnRequest {
+    pub name: Option<String>,
+    pub position: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateTaskRequest {
     pub title: String,
     pub column_id: Uuid,

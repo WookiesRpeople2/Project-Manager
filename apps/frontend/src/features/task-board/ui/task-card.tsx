@@ -68,8 +68,9 @@ export const TaskCardContent = ({
                     variant="ghost"
                     size="icon"
                     aria-label="Delete task"
-                    className="relative z-1 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-destructive/12 hover:text-destructive"
-                    onPointerDown={(event) => event.stopPropagation()}
+                    className="relative z-1 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-destructive/12 hover:text-destructive pointer-coarse:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onTouchStart={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation()
                       onDelete()
@@ -175,7 +176,7 @@ export const TaskCard = ({ task, features, assignee, commitCount, onOpen, onDele
       onOpen={onOpen}
       onDelete={onDelete}
       className={cn(
-        'group/card relative cursor-grab touch-none hover:border-border-strong',
+        'group/card relative cursor-grab touch-manipulation transition-transform duration-150 ease-[var(--ease-out)] [-webkit-touch-callout:none] hover:border-border-strong active:scale-[0.98] motion-reduce:active:scale-100',
         isDragging && 'pointer-events-none opacity-0',
       )}
       {...attributes}

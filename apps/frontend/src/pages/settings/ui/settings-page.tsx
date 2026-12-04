@@ -10,6 +10,7 @@ import { IntegrationsLink } from './integrations-link'
 import { Members } from './members'
 import { Repositories } from './repositories'
 import { SprintAutomation } from './sprint-automation'
+import { WorkflowColumns } from './workflow-columns'
 
 const route = getRouteApi('/_authed/projects/$projectId/settings')
 
@@ -29,7 +30,10 @@ export const SettingsPage = () => {
       <h1 className="mb-3 text-xl font-semibold">Project settings</h1>
       {feedback && <FeedbackMessage className="mb-3" feedback={feedback} />}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Repositories projectId={projectId} report={report} />
+        <div className="grid min-w-0 gap-3">
+          <WorkflowColumns projectId={projectId} report={report} />
+          <Repositories projectId={projectId} report={report} />
+        </div>
         <div className="grid min-w-0 gap-3">
           <SprintAutomation key={projectId} projectId={projectId} report={report} />
           <IntegrationsLink projectId={projectId} />
