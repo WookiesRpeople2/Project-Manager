@@ -69,6 +69,7 @@ async fn authorization_server(State(state): State<AppState>) -> Response {
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}{AUTHORIZE_PAGE}"),
         "token_endpoint": format!("{issuer}{TOKEN}"),
+        "client_id_metadata_document_supported": true,
         "registration_endpoint": format!("{issuer}{REGISTER}"),
         "revocation_endpoint": format!("{issuer}{REVOKE}"),
         "revocation_endpoint_auth_methods_supported": AUTH_METHODS,

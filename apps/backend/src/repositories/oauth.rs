@@ -71,6 +71,7 @@ pub struct CleanupCutoffs {
 pub trait OAuthRepository: Send + Sync {
     async fn insert_client(&self, client: &OAuthClient) -> AppResult<()>;
     async fn client(&self, id: &str) -> AppResult<Option<OAuthClient>>;
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()>;
     async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()>;
     /// Marks the code used and records `grant_id` as the grant it issues, unless it was
     /// already used. Used codes are kept so a second redemption can revoke that grant.
@@ -244,6 +245,21 @@ impl OAuthRepository for PgOAuthRepository {
                 created_at,
             },
         ))
+    }
+
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO oauth_clients (id, name, redirect_uris, auth_method, created_at)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&client.id)
+        .bind(&client.name)
+        .bind(&client.redirect_uris)
+        .bind(&client.auth_method)
+        .bind(client.created_at)
+        .execute(&self.db)
+        .await?;
+        Ok(())
     }
 
     async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()> {

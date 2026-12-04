@@ -6,6 +6,9 @@
 //! Tokens are opaque random strings; only their SHA-256 hashes are stored, so a
 //! database leak does not leak usable credentials, and deleting a grant revokes it.
 
+mod client_metadata;
+
+use self::client_metadata::MetadataClients;
 use std::{ops::RangeInclusive, sync::Arc, time::Duration as Interval};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -184,12 +187,14 @@ pub struct OAuth {
     repository: Arc<dyn OAuthRepository>,
     issuer: String,
     clock: Clock,
+    metadata_clients: Arc<MetadataClients>,
 }
 
 struct ValidRequest {
     client: OAuthClient,
     redirect_uri: String,
     local_redirect: bool,
+    metadata_client: bool,
 }
 
 impl OAuth {
@@ -198,6 +203,7 @@ impl OAuth {
             repository: Arc::new(repository),
             issuer: public_origin.trim_end_matches('/').to_string(),
             clock: Arc::new(Utc::now),
+            metadata_clients: Arc::default(),
         }
     }
 
@@ -319,6 +325,11 @@ impl OAuth {
                 OAuthErrorCode::AccessDenied,
                 "the user denied access",
             )));
+        }
+        if valid.metadata_client {
+            if let Err(storage) = self.repository.ensure_metadata_client(&valid.client).await {
+                return Ok(refuse(OAuthError::server_error(storage)));
+            }
         }
         let code = random_token("");
         let stored = AuthorizationCode {
@@ -626,22 +637,37 @@ impl OAuth {
             .client_id
             .as_deref()
             .ok_or_else(|| invalid("The request is missing client_id."))?;
-        let client = self
-            .repository
-            .client(client_id)
-            .await
-            .map_err(|error| {
-                log_storage_error(&error);
-                invalid("The authorization server failed. Try again.")
-            })?
-            .ok_or_else(|| invalid("This app is not registered. Reconnect it from the app."))?;
+        let metadata_client = client_id.contains("://");
+        let client = if metadata_client {
+            self.metadata_clients
+                .get(client_id)
+                .await
+                .ok_or_else(|| invalid("This app's client metadata is unavailable or invalid."))?
+        } else {
+            self.repository
+                .client(client_id)
+                .await
+                .map_err(|error| {
+                    log_storage_error(&error);
+                    invalid("The authorization server failed. Try again.")
+                })?
+                .ok_or_else(|| invalid("This app is not registered. Reconnect it from the app."))?
+        };
         let redirect_uri = match request.redirect_uri.as_deref() {
             Some(uri) => client
                 .redirect_uris
                 .iter()
-                .any(|registered| redirect_matches(registered, uri))
+                .any(|registered| {
+                    if metadata_client {
+                        registered == uri
+                    } else {
+                        redirect_matches(registered, uri)
+                    }
+                })
                 .then(|| uri.to_string()),
-            None if client.redirect_uris.len() == 1 => Some(client.redirect_uris[0].clone()),
+            None if !metadata_client && client.redirect_uris.len() == 1 => {
+                Some(client.redirect_uris[0].clone())
+            }
             None => None,
         }
         .ok_or_else(|| invalid("The redirect URI is not registered for this app."))?;
@@ -650,6 +676,7 @@ impl OAuth {
             client,
             redirect_uri,
             local_redirect,
+            metadata_client,
         })
     }
 
