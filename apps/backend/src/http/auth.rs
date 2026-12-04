@@ -142,5 +142,5 @@ pub async fn require_member(
     project_id: Uuid,
     user_id: Uuid,
 ) -> Result<MemberRole, AppError> {
-    crate::services::membership::require_member(&state.db, project_id, user_id).await
+    state.tasks.member_role(user_id, project_id).await
 }

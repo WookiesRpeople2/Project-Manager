@@ -26,7 +26,10 @@ fn offline_state() -> AppState {
     let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
     AppState {
         events: Default::default(),
-        tasks: project_manager::services::tasks::Tasks::new(db.clone(), Default::default()),
+        tasks: project_manager::services::tasks::Tasks::new(
+            project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
+            Default::default(),
+        ),
         alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
         db,
         jwt_secret: "test".into(),

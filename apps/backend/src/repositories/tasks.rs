@@ -1,10 +1,114 @@
 use crate::{
     error::{AppError, AppResult},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    vocabulary::TaskPriority,
+    vocabulary::{MemberRole, TaskPriority},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+
+#[async_trait::async_trait]
+pub trait TaskRepository: Send + Sync {
+    async fn member_role(&self, project: Uuid, user: Uuid) -> AppResult<Option<MemberRole>>;
+    async fn create(&self, project_id: Uuid, body: CreateTaskRequest) -> AppResult<Task>;
+    async fn fetch_task(&self, project_id: Uuid, task_id: Uuid) -> AppResult<Task>;
+    async fn update(
+        &self,
+        project_id: Uuid,
+        task_id: Uuid,
+        body: UpdateTaskRequest,
+    ) -> AppResult<Task>;
+    async fn move_to_column(
+        &self,
+        project_id: Uuid,
+        task_id: Uuid,
+        column_id: Uuid,
+        position: Option<f64>,
+    ) -> AppResult<Task>;
+    async fn delete(&self, project_id: Uuid, task_id: Uuid) -> AppResult<()>;
+    async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
+    async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
+    async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>>;
+    async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid>;
+    async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>>;
+    async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid>;
+    async fn columns_named(&self, project_id: Uuid, name: &str) -> AppResult<Vec<(Uuid, bool)>>;
+}
+
+pub struct PgTaskRepository {
+    db: PgPool,
+}
+
+impl PgTaskRepository {
+    pub fn new(db: PgPool) -> Self {
+        Self { db }
+    }
+}
+
+#[async_trait::async_trait]
+impl TaskRepository for PgTaskRepository {
+    async fn member_role(&self, project: Uuid, user: Uuid) -> AppResult<Option<MemberRole>> {
+        Ok(super::membership::member_role(&self.db, project, user).await?)
+    }
+
+    async fn create(&self, project_id: Uuid, body: CreateTaskRequest) -> AppResult<Task> {
+        create(&self.db, project_id, body).await
+    }
+
+    async fn fetch_task(&self, project_id: Uuid, task_id: Uuid) -> AppResult<Task> {
+        fetch_task(&self.db, project_id, task_id).await
+    }
+
+    async fn update(
+        &self,
+        project_id: Uuid,
+        task_id: Uuid,
+        body: UpdateTaskRequest,
+    ) -> AppResult<Task> {
+        update(&self.db, project_id, task_id, body).await
+    }
+
+    async fn move_to_column(
+        &self,
+        project_id: Uuid,
+        task_id: Uuid,
+        column_id: Uuid,
+        position: Option<f64>,
+    ) -> AppResult<Task> {
+        move_to_column(&self.db, project_id, task_id, column_id, position).await
+    }
+
+    async fn delete(&self, project_id: Uuid, task_id: Uuid) -> AppResult<()> {
+        delete(&self.db, project_id, task_id).await
+    }
+
+    async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
+        super::discord_tasks::projects(&self.db, user_id, query).await
+    }
+
+    async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
+        super::discord_tasks::columns(&self.db, project_id, query).await
+    }
+
+    async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>> {
+        super::discord_tasks::tasks(&self.db, project_id, query).await
+    }
+
+    async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid> {
+        super::discord_tasks::linked_user(&self.db, discord_id).await
+    }
+
+    async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>> {
+        super::discord_tasks::active_sprint(&self.db, project_id).await
+    }
+
+    async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid> {
+        super::discord_tasks::task_id(&self.db, project_id, number).await
+    }
+
+    async fn columns_named(&self, project_id: Uuid, name: &str) -> AppResult<Vec<(Uuid, bool)>> {
+        super::discord_tasks::columns_named(&self.db, project_id, name).await
+    }
+}
 
 const TASK_COLS: &str = "id, project_id, column_id, assignee_id, sprint_id, title, description, spec, position, priority,
                 task_number, created_at, updated_at";
@@ -90,7 +194,7 @@ pub async fn attach_feature_ids(db: &PgPool, tasks: &mut [Task]) -> AppResult<()
     Ok(())
 }
 
-pub async fn fetch_task(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<Task> {
+async fn fetch_task(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<Task> {
     let mut task = sqlx::query_as::<_, Task>(&format!(
         "SELECT {TASK_COLS} FROM tasks WHERE id = $1 AND project_id = $2"
     ))
@@ -121,15 +225,7 @@ async fn replace_task_features(db: &PgPool, task_id: Uuid, feature_ids: &[Uuid])
     Ok(())
 }
 
-pub(crate) async fn create(
-    db: &PgPool,
-    project_id: Uuid,
-    body: CreateTaskRequest,
-) -> AppResult<Task> {
-    let title = body.title.trim();
-    if title.is_empty() {
-        return Err(AppError::BadRequest("title required".into()));
-    }
+async fn create(db: &PgPool, project_id: Uuid, body: CreateTaskRequest) -> AppResult<Task> {
     let col: Option<(Uuid,)> =
         sqlx::query_as("SELECT id FROM board_columns WHERE id = $1 AND project_id = $2")
             .bind(body.column_id)
@@ -159,7 +255,7 @@ pub(crate) async fn create(
     .bind(body.column_id)
     .bind(body.assignee_id)
     .bind(body.sprint_id)
-    .bind(title)
+    .bind(body.title)
     .bind(body.description.unwrap_or_default())
     .bind(position)
     .bind(priority)
@@ -172,7 +268,7 @@ pub(crate) async fn create(
     Ok(task)
 }
 
-pub(crate) async fn update(
+async fn update(
     db: &PgPool,
     project_id: Uuid,
     task_id: Uuid,
@@ -218,7 +314,7 @@ pub(crate) async fn update(
     Ok(task)
 }
 
-pub(crate) async fn move_to_column(
+async fn move_to_column(
     db: &PgPool,
     project_id: Uuid,
     task_id: Uuid,
@@ -252,7 +348,7 @@ pub(crate) async fn move_to_column(
     Ok(task)
 }
 
-pub async fn delete(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<()> {
+async fn delete(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<()> {
     let res = sqlx::query("DELETE FROM tasks WHERE id = $1 AND project_id = $2")
         .bind(task_id)
         .bind(project_id)

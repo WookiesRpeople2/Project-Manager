@@ -1,4 +1,3 @@
-pub mod membership;
 pub mod notifications;
 pub mod tasks;
 pub mod template;

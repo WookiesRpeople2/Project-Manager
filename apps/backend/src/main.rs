@@ -96,7 +96,10 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let events = project_manager::events::ProjectEvents::default();
-    let tasks = project_manager::services::tasks::Tasks::new(db.clone(), events.clone());
+    let tasks = project_manager::services::tasks::Tasks::new(
+        project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
+        events.clone(),
+    );
     let discord_routes = discord::router(tasks.clone(), discord.clone());
     discord::register_commands(discord.as_ref());
     let state = AppState {
