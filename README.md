@@ -53,7 +53,7 @@ types.
 
 ## MCP
 
-The backend exposes a Streamable HTTP MCP endpoint at `POST /api/mcp`. Authenticate with the same bearer token you get from login (`Authorization: Bearer <token>`). Tools reuse project membership checks from the REST API.
+The backend serves a Streamable HTTP MCP endpoint at `{FRONTEND_ORIGIN}/api/mcp` (for example `https://pm.example.com/api/mcp`, or `http://localhost:5173/api/mcp` in development). Tools reuse the REST API's project membership checks.
 
 | Tool | Purpose |
 | --- | --- |
@@ -63,20 +63,33 @@ The backend exposes a Streamable HTTP MCP endpoint at `POST /api/mcp`. Authentic
 | `list_features` / `create_feature` | Feature labels |
 | `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids`) |
 
-Example Cursor / Claude Desktop HTTP MCP config:
+### Connecting an agent
 
-```json
-{
-  "mcpServers": {
-    "project-manager": {
-      "url": "http://localhost:8080/api/mcp",
-      "headers": {
-        "Authorization": "Bearer <login-token>"
-      }
-    }
-  }
-}
-```
+MCP clients sign in with OAuth, as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) describes, so you only give them the URL:
+
+- **Claude** (claude.ai or Claude Desktop): Settings → Connectors → Add custom connector → paste the MCP URL.
+- **ChatGPT**: Settings → Connectors → Create (developer mode) → paste the MCP URL and choose OAuth.
+- **Cursor**: add the server to `~/.cursor/mcp.json`, then click *Connect* in Cursor's MCP settings:
+
+  ```json
+  { "mcpServers": { "project-manager": { "url": "https://pm.example.com/api/mcp" } } }
+  ```
+
+- **Claude Code**: `claude mcp add --transport http project-manager https://pm.example.com/api/mcp`, then run `/mcp` to sign in.
+
+The client opens a Project Manager page that asks you to sign in and approve access. Access tokens last one hour and refresh automatically for 30 days.
+
+The OAuth endpoints that clients discover automatically:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource/api/mcp` | Protected resource metadata (RFC 9728); also linked from the `WWW-Authenticate` header of a 401 from `/api/mcp` |
+| `/.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414) |
+| `/api/oauth/register` | Dynamic client registration (RFC 7591) |
+| `/oauth/authorize` | Consent page (authorization code with S256 PKCE) |
+| `/api/oauth/token` | Token endpoint (authorization code and rotating refresh tokens) |
+
+`FRONTEND_ORIGIN` is the OAuth issuer and the base of the MCP resource URL, so it must be the public HTTPS origin users reach. The frontend's nginx proxies `/.well-known/oauth-*` and `/api/` to the backend.
 
 ## Features
 
