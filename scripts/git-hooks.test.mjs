@@ -16,10 +16,18 @@ import { fileURLToPath } from "node:url";
 
 const workspace = fileURLToPath(new URL("..", import.meta.url));
 
+const gitEnv = (env = {}) => {
+  const next = { ...process.env, ...env };
+  for (const key of Object.keys(next)) {
+    if (key.startsWith("GIT_")) delete next[key];
+  }
+  return next;
+};
+
 const git = (cwd, args, env = {}) =>
   execFileSync("git", args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: gitEnv(env),
     encoding: "utf8",
   });
 
@@ -39,8 +47,8 @@ const setupRepo = () => {
   const log = join(dir, "pnpm.log");
   const bin = join(dir, "bin");
 
-  execFileSync("git", ["init", "--bare", "-b", "main", origin]);
-  execFileSync("git", ["init", "-b", "main", repo]);
+  git(dir, ["init", "--bare", "-b", "main", origin]);
+  git(dir, ["init", "-b", "main", repo]);
   git(repo, ["config", "user.email", "dev@example.com"]);
   git(repo, ["config", "user.name", "Dev"]);
   writeFileSync(join(repo, "README.md"), "project\n");
@@ -56,7 +64,7 @@ const setupRepo = () => {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "pnpm"),
-    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PNPM_LOG\"\nexit \"$PNPM_EXIT\"\n",
+    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$PNPM_LOG\"\nprintf 'GIT_DIR=%s\\n' \"${GIT_DIR-}\" >> \"$PNPM_LOG\"\nexit \"$PNPM_EXIT\"\n",
   );
   chmodSync(join(bin, "pnpm"), 0o755);
   execFileSync("node", [join(workspace, "scripts/install-git-hooks.mjs")], {
@@ -89,7 +97,7 @@ test("pre-push runs pnpm check and blocks the push when the check fails", () => 
   try {
     const status = push(fixture.repo, ["-u", "origin", "HEAD"], fixture.envFor(1));
     assert.equal(status, 1);
-    assert.equal(fixture.calls(), "check\n");
+    assert.equal(fixture.calls(), "check\nGIT_DIR=\n");
     const remoteHeads = git(fixture.repo, ["ls-remote", "--heads", "origin"]);
     assert.equal(remoteHeads, "");
   } finally {
@@ -102,7 +110,7 @@ test("pre-push lets the push through when pnpm check passes", () => {
   try {
     const status = push(fixture.repo, ["-u", "origin", "HEAD"], fixture.envFor(0));
     assert.equal(status, 0);
-    assert.equal(fixture.calls(), "check\n");
+    assert.equal(fixture.calls(), "check\nGIT_DIR=\n");
     const remoteHeads = git(fixture.repo, ["ls-remote", "--heads", "origin"]);
     assert.match(remoteHeads, /refs\/heads\/main$/m);
   } finally {

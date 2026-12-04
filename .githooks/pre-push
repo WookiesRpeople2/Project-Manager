@@ -5,4 +5,8 @@ if ! grep -E '^[^ ]+ [^ ]*[1-9a-f][^ ]* ' >/dev/null; then
   exit 0
 fi
 
+for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "$name"
+done
+
 exec pnpm check </dev/null
