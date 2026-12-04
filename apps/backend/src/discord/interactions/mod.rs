@@ -214,10 +214,7 @@ mod tests {
         );
         let response = interact(
             State(DiscordState {
-                tasks: Tasks::new(
-                    sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap(),
-                    crate::events::ProjectEvents::default(),
-                ),
+                tasks: Tasks::closed(),
                 discord: Some(crate::platform::discord::DiscordBot::with_interactions_key(
                     key,
                 )),
