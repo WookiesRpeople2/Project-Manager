@@ -6,13 +6,16 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
-    migrations, router,
-    routes::discord_interactions::task_commands,
-    services::{
-        discord::DiscordBot, email::EmailClient, files::ObjectStore, notifications,
+    discord::{self, DiscordChannel},
+    http::{router, state::AppState},
+    platform::{
+        discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    state::AppState,
+    repositories::notifications::PgNotificationRepository,
+    services::notifications::{
+        discord as discord_alerts, email::EmailChannel, settings::AlertSettings,
+    },
 };
 
 #[tokio::main]
@@ -79,8 +82,28 @@ async fn main() -> anyhow::Result<()> {
 
     migrations::run(&db).await?;
 
+    let notifications = PgNotificationRepository::new(db.clone());
+    spawn_notifications(
+        notifications.clone(),
+        email
+            .clone()
+            .map(|client| EmailChannel::new(client, origin.clone())),
+        discord
+            .clone()
+            .zip(integrations_secrets.clone())
+            .map(|(bot, secrets)| DiscordChannel::new(bot, secrets)),
+        origin.clone(),
+    );
+
+    let events = project_manager::events::ProjectEvents::default();
+    let tasks = project_manager::services::tasks::Tasks::new(db.clone(), events.clone());
+    let discord_routes = discord::router(tasks.clone(), discord.clone());
+    discord::register_commands(discord.as_ref());
     let state = AppState {
+        events,
+        tasks,
         db,
+        alert_settings: AlertSettings::new(notifications),
         jwt_secret,
         frontend_origin: origin.clone(),
         github_client_id,
@@ -94,31 +117,61 @@ async fn main() -> anyhow::Result<()> {
         integrations_secrets,
         oauth_states: Arc::new(DashMap::new()),
         store,
-        hubs: Arc::new(DashMap::new()),
     };
-    notifications::spawn(state.clone());
-    if let Some(bot) = state
-        .discord
-        .clone()
-        .filter(|bot| bot.interactions_key().is_some())
-    {
-        tokio::spawn(async move {
-            if let Err(error) = bot.register_task_commands(&task_commands()).await {
-                tracing::warn!("{error}");
-            }
-        });
-    }
 
     let cors = CorsLayer::new()
         .allow_origin(origin.parse::<axum::http::HeaderValue>()?)
         .allow_methods(Any)
         .allow_headers(Any);
 
-    let app = router::app().layer(cors).with_state(state);
+    let app = router::app()
+        .with_state(state)
+        .merge(discord_routes)
+        .layer(cors);
 
     let addr: SocketAddr = bind.parse()?;
     tracing::info!("listening on {addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn spawn_notifications(
+    repository: PgNotificationRepository,
+    email: Option<EmailChannel>,
+    discord: Option<DiscordChannel>,
+    frontend_origin: String,
+) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60 * 15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            if let Some(email) = &email {
+                if let Err(error) = email.dispatch_sprint_reminders(&repository).await {
+                    tracing::error!("email sprint reminders failed: {error:#}");
+                }
+                if let Err(error) = email.dispatch_stalled_tasks(&repository).await {
+                    tracing::error!("email stalled task alerts failed: {error:#}");
+                }
+            }
+            if let Some(discord) = &discord {
+                if let Err(error) = discord_alerts::dispatch_sprint_reminders(
+                    &repository,
+                    discord,
+                    &frontend_origin,
+                )
+                .await
+                {
+                    tracing::error!("discord sprint reminders failed: {error:#}");
+                }
+                if let Err(error) =
+                    discord_alerts::dispatch_stalled_tasks(&repository, discord, &frontend_origin)
+                        .await
+                {
+                    tracing::error!("discord stalled task alerts failed: {error:#}");
+                }
+            }
+        }
+    });
 }

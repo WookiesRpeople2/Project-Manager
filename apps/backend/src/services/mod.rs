@@ -1,11 +1,6 @@
-pub mod channels;
-pub mod discord;
-pub mod email;
-pub mod files;
-pub mod github;
-pub mod local_git;
+pub mod membership;
 pub mod notifications;
-pub mod secret_box;
+pub mod tasks;
 pub mod template;
 
 #[macro_export]

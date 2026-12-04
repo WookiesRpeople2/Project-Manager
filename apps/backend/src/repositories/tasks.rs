@@ -1,0 +1,265 @@
+use crate::{
+    error::{AppError, AppResult},
+    models::{CreateTaskRequest, Task, UpdateTaskRequest},
+    vocabulary::TaskPriority,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const TASK_COLS: &str = "id, project_id, column_id, assignee_id, sprint_id, title, description, spec, position, priority,
+                task_number, created_at, updated_at";
+
+async fn ensure_assignee(
+    db: &PgPool,
+    project_id: Uuid,
+    assignee_id: Option<Uuid>,
+) -> AppResult<()> {
+    let Some(uid) = assignee_id else {
+        return Ok(());
+    };
+    let ok: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT user_id FROM project_members WHERE project_id = $1 AND user_id = $2",
+    )
+    .bind(project_id)
+    .bind(uid)
+    .fetch_optional(db)
+    .await?;
+    if ok.is_none() {
+        return Err(AppError::BadRequest(
+            "assignee must be a project member".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn ensure_features(db: &PgPool, project_id: Uuid, feature_ids: &[Uuid]) -> AppResult<()> {
+    if feature_ids.is_empty() {
+        return Ok(());
+    }
+    let count: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM features WHERE project_id = $1 AND id = ANY($2)")
+            .bind(project_id)
+            .bind(feature_ids)
+            .fetch_one(db)
+            .await?;
+    if count.0 as usize != feature_ids.len() {
+        return Err(AppError::BadRequest("invalid feature".into()));
+    }
+    Ok(())
+}
+
+async fn ensure_sprint(db: &PgPool, project_id: Uuid, sprint_id: Option<Uuid>) -> AppResult<()> {
+    let Some(sid) = sprint_id else {
+        return Ok(());
+    };
+    let ok: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM sprints WHERE id = $1 AND project_id = $2")
+            .bind(sid)
+            .bind(project_id)
+            .fetch_optional(db)
+            .await?;
+    if ok.is_none() {
+        return Err(AppError::BadRequest("invalid sprint".into()));
+    }
+    Ok(())
+}
+
+pub async fn attach_feature_ids(db: &PgPool, tasks: &mut [Task]) -> AppResult<()> {
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = tasks.iter().map(|t| t.id).collect();
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT tf.task_id, tf.feature_id
+         FROM task_features tf
+         JOIN features f ON f.id = tf.feature_id
+         WHERE tf.task_id = ANY($1)
+         ORDER BY f.created_at",
+    )
+    .bind(&ids)
+    .fetch_all(db)
+    .await?;
+
+    let mut map: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
+    for (task_id, feature_id) in rows {
+        map.entry(task_id).or_default().push(feature_id);
+    }
+    for task in tasks.iter_mut() {
+        task.feature_ids = map.remove(&task.id).unwrap_or_default();
+    }
+    Ok(())
+}
+
+pub async fn fetch_task(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<Task> {
+    let mut task = sqlx::query_as::<_, Task>(&format!(
+        "SELECT {TASK_COLS} FROM tasks WHERE id = $1 AND project_id = $2"
+    ))
+    .bind(task_id)
+    .bind(project_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    attach_feature_ids(db, std::slice::from_mut(&mut task)).await?;
+    Ok(task)
+}
+
+async fn replace_task_features(db: &PgPool, task_id: Uuid, feature_ids: &[Uuid]) -> AppResult<()> {
+    sqlx::query("DELETE FROM task_features WHERE task_id = $1")
+        .bind(task_id)
+        .execute(db)
+        .await?;
+    for fid in feature_ids {
+        sqlx::query(
+            "INSERT INTO task_features (task_id, feature_id) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(task_id)
+        .bind(fid)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn create(
+    db: &PgPool,
+    project_id: Uuid,
+    body: CreateTaskRequest,
+) -> AppResult<Task> {
+    let title = body.title.trim();
+    if title.is_empty() {
+        return Err(AppError::BadRequest("title required".into()));
+    }
+    let col: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM board_columns WHERE id = $1 AND project_id = $2")
+            .bind(body.column_id)
+            .bind(project_id)
+            .fetch_optional(db)
+            .await?;
+    if col.is_none() {
+        return Err(AppError::BadRequest("invalid column".into()));
+    }
+    let feature_ids = body.feature_ids.unwrap_or_default();
+    ensure_features(db, project_id, &feature_ids).await?;
+    ensure_assignee(db, project_id, body.assignee_id).await?;
+    ensure_sprint(db, project_id, body.sprint_id).await?;
+    let max: (Option<f64>,) =
+        sqlx::query_as("SELECT MAX(position) FROM tasks WHERE column_id = $1")
+            .bind(body.column_id)
+            .fetch_one(db)
+            .await?;
+    let position = max.0.unwrap_or(-1.0) + 1.0;
+    let priority = body.priority.unwrap_or(TaskPriority::Medium);
+    let inserted = sqlx::query_as::<_, Task>(&format!(
+        "INSERT INTO tasks (project_id, column_id, assignee_id, sprint_id, title, description, position, priority)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING {TASK_COLS}"
+    ))
+    .bind(project_id)
+    .bind(body.column_id)
+    .bind(body.assignee_id)
+    .bind(body.sprint_id)
+    .bind(title)
+    .bind(body.description.unwrap_or_default())
+    .bind(position)
+    .bind(priority)
+    .fetch_one(db)
+    .await?;
+
+    replace_task_features(db, inserted.id, &feature_ids).await?;
+    let task = fetch_task(db, project_id, inserted.id).await?;
+
+    Ok(task)
+}
+
+pub(crate) async fn update(
+    db: &PgPool,
+    project_id: Uuid,
+    task_id: Uuid,
+    body: UpdateTaskRequest,
+) -> AppResult<Task> {
+    ensure_assignee(db, project_id, body.assignee_id.flatten()).await?;
+    ensure_sprint(db, project_id, body.sprint_id.flatten()).await?;
+    if let Some(feature_ids) = &body.feature_ids {
+        ensure_features(db, project_id, feature_ids).await?;
+    }
+
+    let updated = sqlx::query(
+        "UPDATE tasks SET title = COALESCE($3, title), description = COALESCE($4, description),
+            priority = COALESCE($5, priority), column_id = COALESCE($6, column_id),
+            spec = COALESCE($7, spec), updated_at = NOW(),
+            assignee_id = CASE WHEN $8 THEN $9 ELSE assignee_id END,
+            sprint_id = CASE WHEN $10 THEN $11 ELSE sprint_id END,
+            column_entered_at = CASE WHEN $6 IS NOT NULL AND column_id IS DISTINCT FROM $6
+                                     THEN NOW() ELSE column_entered_at END
+         WHERE id = $1 AND project_id = $2",
+    )
+    .bind(task_id)
+    .bind(project_id)
+    .bind(body.title)
+    .bind(body.description)
+    .bind(body.priority)
+    .bind(body.column_id)
+    .bind(body.spec.map(sqlx::types::Json))
+    .bind(body.assignee_id.is_some())
+    .bind(body.assignee_id.flatten())
+    .bind(body.sprint_id.is_some())
+    .bind(body.sprint_id.flatten())
+    .execute(db)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    if let Some(feature_ids) = body.feature_ids {
+        replace_task_features(db, task_id, &feature_ids).await?;
+    }
+
+    let task = fetch_task(db, project_id, task_id).await?;
+    Ok(task)
+}
+
+pub(crate) async fn move_to_column(
+    db: &PgPool,
+    project_id: Uuid,
+    task_id: Uuid,
+    column_id: Uuid,
+    position: Option<f64>,
+) -> AppResult<Task> {
+    let col: Option<(Uuid,)> =
+        sqlx::query_as("SELECT id FROM board_columns WHERE id = $1 AND project_id = $2")
+            .bind(column_id)
+            .bind(project_id)
+            .fetch_optional(db)
+            .await?;
+    if col.is_none() {
+        return Err(AppError::BadRequest("invalid column".into()));
+    }
+    sqlx::query(
+        "UPDATE tasks SET column_id = $3,
+            position = COALESCE($4, (SELECT MAX(position) FROM tasks WHERE column_id = $3) + 1, 0),
+            updated_at = NOW(),
+            column_entered_at = CASE WHEN column_id IS DISTINCT FROM $3 THEN NOW() ELSE column_entered_at END
+         WHERE id = $1 AND project_id = $2",
+    )
+    .bind(task_id)
+    .bind(project_id)
+    .bind(column_id)
+    .bind(position)
+    .execute(db)
+    .await?;
+
+    let task = fetch_task(db, project_id, task_id).await?;
+    Ok(task)
+}
+
+pub async fn delete(db: &PgPool, project_id: Uuid, task_id: Uuid) -> AppResult<()> {
+    let res = sqlx::query("DELETE FROM tasks WHERE id = $1 AND project_id = $2")
+        .bind(task_id)
+        .bind(project_id)
+        .execute(db)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}

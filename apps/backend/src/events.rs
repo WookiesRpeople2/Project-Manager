@@ -1,3 +1,7 @@
+use dashmap::DashMap;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -98,4 +102,31 @@ pub enum ProjectEvent {
 #[serde(rename_all = "snake_case")]
 pub enum PresenceEvent {
     Joined,
+}
+
+#[derive(Clone, Default)]
+pub struct ProjectEvents {
+    hubs: Arc<DashMap<Uuid, broadcast::Sender<String>>>,
+}
+
+impl ProjectEvents {
+    pub fn project_sender(&self, project_id: Uuid) -> broadcast::Sender<String> {
+        self.hubs
+            .entry(project_id)
+            .or_insert_with(|| {
+                let (tx, _) = broadcast::channel(256);
+                tx
+            })
+            .clone()
+    }
+
+    pub fn broadcast(&self, project_id: Uuid, event: ProjectEvent) {
+        let tx = self.project_sender(project_id);
+        match serde_json::to_string(&event) {
+            Ok(payload) => {
+                let _ = tx.send(payload);
+            }
+            Err(error) => tracing::error!("event serialization failed: {error}"),
+        }
+    }
 }

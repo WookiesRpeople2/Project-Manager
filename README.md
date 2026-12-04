@@ -47,9 +47,22 @@ Run from the root for everything, or with `--filter @project-manager/backend|fro
 
 ## API contract
 
-The contract is derived from the handler signatures: `Json`, `Query`, `Form`, `Binary` and `Redirect` from `apps/backend/src/http.rs` describe themselves, and annotations only carry the method, path and tag. Handlers are registered once in `apps/backend/src/router.rs`. WebSocket messages are the `ProjectEvent` enum, also part of the contract. During `pnpm dev`, every successful backend build rewrites `apps/backend/openapi.json`; Vite picks the change up, regenerates `src/shared/api/generated/schema.d.ts` and type errors show immediately. `$api` in `src/shared/api` exposes typed TanStack Query hooks on top of it.
+The contract is derived from the handler signatures: `Json`, `Query`, `Form`, `Binary` and `Redirect` from `apps/backend/src/http/mod.rs` describe themselves, and annotations only carry the method, path and tag. Handlers are registered once in `apps/backend/src/http/router.rs`. WebSocket messages are the `ProjectEvent` enum, also part of the contract. During `pnpm dev`, every successful backend build rewrites `apps/backend/openapi.json`; Vite picks the change up, regenerates `src/shared/api/generated/schema.d.ts` and type errors show immediately. `$api` in `src/shared/api` exposes typed TanStack Query hooks on top of it.
 
 The contract is never public: the server has no route for it (covered by a test), the exporter is a separate binary left out of the production image, and the frontend only imports types, which are erased at build time. CI fails when the committed contract or types are stale.
+
+## Backend architecture
+
+HTTP handlers live in `apps/backend/src/http`. Discord commands and notification delivery live in
+`apps/backend/src/discord`. Shared task and notification services call repositories for
+PostgreSQL queries. The `platform` directory holds migrations and clients for
+external systems. The server wires the repository and delivery dependencies in
+`main.rs`.
+
+`cargo test --test architecture` checks dependency direction in Rust source before
+macro expansion. Add restrictions to `RULES` in `apps/backend/tests/architecture.rs` and add a fixture that violates
+the new rule. Use explicit module imports in each checked layer. For new shared
+features, put policy in services and SQL in repositories.
 
 ## Frontend architecture
 
