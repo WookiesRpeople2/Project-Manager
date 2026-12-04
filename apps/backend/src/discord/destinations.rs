@@ -1,6 +1,3 @@
-//! Where a project's Discord alerts go: channels and DMs, stored with their Discord
-//! ids encrypted, and the guilds, channels and members to choose them from.
-
 use std::collections::HashSet;
 
 use sea_orm::{

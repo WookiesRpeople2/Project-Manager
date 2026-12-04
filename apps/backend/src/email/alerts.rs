@@ -1,14 +1,18 @@
+//! Sprint reminders and stalled-task alerts, emailed to verified project members.
+
 use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
+use super::{
+    client::{EmailClient, OutboundEmail},
+    templates::{SprintEnding, StalledTaskEmail},
+};
 use crate::http::{
     models::{SprintEndingEvent, StalledTaskEvent},
-    platform::email::{EmailClient, OutboundEmail},
-    services::template::{SprintEnding, StalledTaskEmail},
-};
-
-use super::{
-    board_url, claim, due_events_sql, stalled_task_age, SPRINTS_ENDING_TOMORROW, STALLED_TASKS,
+    services::notifications::{
+        board_url, claim, due_events_sql, stalled_task_age, POLL_INTERVAL, SPRINTS_ENDING_TOMORROW,
+        STALLED_TASKS,
+    },
 };
 
 /// A sprint ending tomorrow, paired with one verified member to remind.
@@ -183,4 +187,21 @@ impl EmailChannel {
         }
         Ok(())
     }
+}
+
+/// Sends due email reminders and alerts every [`POLL_INTERVAL`].
+pub fn spawn(db: DatabaseConnection, email: EmailChannel) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            if let Err(error) = email.dispatch_sprint_reminders(&db).await {
+                tracing::error!("email sprint reminders failed: {error:#}");
+            }
+            if let Err(error) = email.dispatch_stalled_tasks(&db).await {
+                tracing::error!("email stalled task alerts failed: {error:#}");
+            }
+        }
+    });
 }

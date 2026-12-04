@@ -7,9 +7,10 @@ use uuid::Uuid;
 
 use crate::{
     discord::client::DiscordBot,
+    email::client::EmailClient,
     http::{
         error::AppError,
-        platform::{email::EmailClient, secret_box::SecretBox},
+        platform::secret_box::SecretBox,
         services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
     },
 };

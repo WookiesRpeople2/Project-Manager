@@ -88,12 +88,12 @@ impl MigratorTrait for Migrator {
 
 /// Applies every pending migration.
 pub async fn run(db: &DatabaseConnection) -> Result<(), DbErr> {
-    adopt_legacy_ledger(db).await?;
+    migrate(db).await?;
     Migrator::up(db, None).await
 }
 
 /// Records the versions the old `schema_migrations` ledger lists as applied.
-async fn adopt_legacy_ledger(db: &DatabaseConnection) -> Result<(), DbErr> {
+async fn migrate(db: &DatabaseConnection) -> Result<(), DbErr> {
     if !SchemaManager::new(db)
         .has_table("schema_migrations")
         .await?

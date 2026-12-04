@@ -6,6 +6,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set, SqlErr,
 };
 
+use crate::email::verification;
 use crate::http::{
     entities::users,
     error::AppError,
@@ -13,7 +14,7 @@ use crate::http::{
         AuthResponse, LoginRequest, OkResponse, RegisterRequest, RegisterResponse,
         ResendVerificationRequest, User, VerifyEmailRequest,
     },
-    services::notifications::{hash_token, new_verify_token, send_verification_email},
+    platform::tokens::{hash_token, new_verify_token},
 };
 use crate::{
     http::auth::{create_token, hash_password, verify_password, AuthUser},
@@ -65,7 +66,7 @@ pub async fn register(
     let user = User::from(user);
 
     if let Some(client) = &state.email {
-        send_verification_email(
+        verification::send(
             client,
             &state.frontend_origin,
             &user.email,
@@ -182,7 +183,7 @@ pub async fn resend_verification(
         user.email_verify_token_hash = Set(Some(token_hash));
         user.email_verify_expires_at = Set(Some(expires_at));
         user.update(&state.db).await?;
-        send_verification_email(client, &state.frontend_origin, &to, &name, &raw_token).await?;
+        verification::send(client, &state.frontend_origin, &to, &name, &raw_token).await?;
     }
 
     Ok(Json(OkResponse { ok: true }))

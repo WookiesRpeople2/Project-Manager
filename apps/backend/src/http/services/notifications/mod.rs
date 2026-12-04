@@ -1,16 +1,15 @@
-pub mod email;
-pub mod worker;
+//! What the email and Discord alerts share: the queries for due events, the
+//! dedupe ledger that stops an alert going out twice, and how often to poll.
 
-use chrono::{Duration, Utc};
+use std::time::Duration as PollDuration;
+
+use chrono::Utc;
 use sea_orm::{ConnectionTrait, DbErr, EntityTrait, Set};
 
-use crate::http::{
-    entities::email_dispatches,
-    error::AppResult,
-    models::StalledTaskEvent,
-    platform::email::{EmailClient, OutboundEmail},
-    services::template::VerifyEmail,
-};
+use crate::http::{entities::email_dispatches, models::StalledTaskEvent};
+
+/// How often the alert workers look for due events.
+pub const POLL_INTERVAL: PollDuration = PollDuration::from_secs(15 * 60);
 
 /// Active sprints ending tomorrow in projects with alerts on. `{recipient}` selects the
 /// recipient columns, `{targets}` joins the recipients, and `{enabled}` is the
@@ -84,61 +83,4 @@ pub fn board_url(frontend_origin: &str, project_id: uuid::Uuid) -> String {
         frontend_origin.trim_end_matches('/'),
         project_id
     )
-}
-
-pub async fn send_verification_email(
-    email: &EmailClient,
-    frontend_origin: &str,
-    to: &str,
-    name: &str,
-    raw_token: &str,
-) -> AppResult<()> {
-    let verify_url = format!(
-        "{}/verify-email?token={}",
-        frontend_origin.trim_end_matches('/'),
-        urlencoding_encode(raw_token)
-    );
-    let (html, text) = VerifyEmail {
-        name,
-        verify_url: &verify_url,
-    }
-    .render()?;
-    email
-        .send(&OutboundEmail {
-            to: to.to_string(),
-            subject: "Confirm your Project Manager email".into(),
-            html,
-            text,
-            idempotency_key: None,
-        })
-        .await
-}
-
-pub fn new_verify_token() -> (String, String, chrono::DateTime<Utc>) {
-    use rand::RngCore;
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let raw = hex::encode(bytes);
-    let hash = hash_token(&raw);
-    let expires_at = Utc::now() + Duration::hours(48);
-    (raw, hash, expires_at)
-}
-
-pub fn hash_token(raw: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(raw.as_bytes());
-    hex::encode(digest)
-}
-
-fn urlencoding_encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }

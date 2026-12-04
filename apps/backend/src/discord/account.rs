@@ -1,6 +1,3 @@
-//! Linking a user's Discord account through Discord's OAuth flow. The access token
-//! is stored encrypted, since it lists the user's servers.
-
 use sea_orm::{
     sea_query::Expr, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect,
 };

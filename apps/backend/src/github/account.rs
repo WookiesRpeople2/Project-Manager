@@ -1,5 +1,3 @@
-//! Linking a user's GitHub account through GitHub's OAuth web flow.
-
 use sea_orm::{
     sea_query::Expr, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect,
 };
@@ -15,7 +13,6 @@ const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
 const TOKEN_URL: &str = "https://github.com/login/oauth/access_token";
 const USER_URL: &str = "https://api.github.com/user";
 
-/// The OAuth app the user authorizes.
 pub struct OAuthApp<'a> {
     pub client_id: &'a str,
     pub client_secret: &'a str,

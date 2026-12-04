@@ -1,6 +1,3 @@
-//! Discord sprint reminders and stalled-task alerts: what is due, whether it was
-//! already sent, and the message each destination gets.
-
 use std::future::Future;
 
 use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
@@ -9,8 +6,8 @@ use uuid::Uuid;
 use crate::http::{
     models::{SprintEndingEvent, StalledTaskEvent},
     services::notifications::{
-        board_url, claim, due_events_sql, stalled_task_age, worker::POLL_INTERVAL,
-        SPRINTS_ENDING_TOMORROW, STALLED_TASKS,
+        board_url, claim, due_events_sql, stalled_task_age, POLL_INTERVAL, SPRINTS_ENDING_TOMORROW,
+        STALLED_TASKS,
     },
     vocabulary::DiscordTargetKind,
 };

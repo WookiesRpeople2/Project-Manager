@@ -22,6 +22,7 @@ The backend (`apps/backend/src`) is a modular monolith. Its top-level modules ar
 ```
 http      Core domain (entities, migrations, models, services, platform) and the REST API
 discord   Discord account linking, alert destinations and delivery, slash commands
+email     Resend client, templates, account verification, emailed reminders and alerts
 github    GitHub account linking, project repositories, commit sync
 mcp       Model Context Protocol endpoint and the OAuth server its clients use
 ```

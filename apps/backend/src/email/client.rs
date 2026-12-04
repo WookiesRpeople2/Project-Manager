@@ -1,3 +1,5 @@
+//! Sends email through Resend.
+
 use serde::Serialize;
 
 use crate::http::error::{AppError, AppResult};

@@ -22,18 +22,19 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
 ## Backend changes
 
 - The backend is one crate, a modular monolith with the top-level modules
-  `http`, `discord`, `github` and `mcp`; the README's "Top-level modules" says
+  `http`, `discord`, `email`, `github` and `mcp`; the README's "Top-level modules" says
   what qualifies. `src/http` owns the core: SeaORM entities (`entities`),
   migrations (`migration`), models, vocabulary, services (policy) and platform
-  (email, files, secrets), plus the REST surface (`routes`, `router`, `state`).
+  (files, secrets, tokens), plus the REST surface (`routes`, `router`, `state`).
   Each integration holds all its own logic (client, OAuth, storage rules,
   routes or workers it serves itself), uses the `http` core, and never uses
   another integration or the REST surface. The core never imports an
   integration. Core services and entities must not depend on axum.
 - Keep startup wiring in `apps/backend/src/main.rs` and route composition in
-  `apps/backend/src/app.rs`. Email notification scheduling lives in
-  `apps/backend/src/http/services/notifications/worker.rs` and Discord alert
-  scheduling in `apps/backend/src/discord/alerts.rs`.
+  `apps/backend/src/app.rs`. Email alert scheduling lives in
+  `apps/backend/src/email/alerts.rs` and Discord alert scheduling in
+  `apps/backend/src/discord/alerts.rs`; the due-event queries and dedupe
+  ledger they share are in `apps/backend/src/http/services/notifications`.
 - Every query goes through SeaORM; there is no hand-written repository layer
   or direct sqlx. Query entities from the service or integration that owns the
   rule. When a service needs a fake in tests, declare a `pub trait` next to it

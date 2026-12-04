@@ -5,6 +5,7 @@ mod support;
 
 use chrono::{Duration, SubsecRound, Utc};
 use project_manager::{
+    email::alerts as email,
     github::{commits, repos},
     http::{
         events::ProjectEvents,
@@ -16,7 +17,7 @@ use project_manager::{
         },
         services::{
             features::Features,
-            notifications::{claim, email},
+            notifications::claim,
             projects::{member_role, Projects},
             sprints::Sprints,
             tasks::TaskRepository,

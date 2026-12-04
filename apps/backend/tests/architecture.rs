@@ -6,11 +6,16 @@ use syn::{ext::IdentExt, visit::Visit, UseTree};
 // Each row names a module (a directory or file, relative to apps/backend) and the
 // path prefixes its files may not use. `crate::http` is the core domain (models,
 // entities, services, platform) plus the REST surface (routes, router, state);
-// `discord`, `github` and `mcp` are integrations built on that core. Integrations
+// `discord`, `email`, `github` and `mcp` are integrations built on that core. Integrations
 // use the core but never each other or the REST surface, and the core never
 // reaches back up into an integration. Add a row when a module needs another
 // restriction.
-const INTEGRATIONS: &[&str] = &["crate::discord", "crate::github", "crate::mcp"];
+const INTEGRATIONS: &[&str] = &[
+    "crate::discord",
+    "crate::email",
+    "crate::github",
+    "crate::mcp",
+];
 const SURFACE: &[&str] = &[
     "crate::http::routes",
     "crate::http::router",
@@ -21,6 +26,19 @@ const RULES: &[(&str, &[&str])] = &[
     (
         "src/discord",
         &[
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/email",
+        &[
+            "axum",
+            "crate::discord",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -33,6 +51,7 @@ const RULES: &[(&str, &[&str])] = &[
         &[
             "axum",
             "crate::discord",
+            "crate::email",
             "crate::mcp",
             "crate::http::routes",
             "crate::http::router",
@@ -43,6 +62,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/mcp",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::http::routes",
             "crate::http::router",
@@ -54,6 +74,7 @@ const RULES: &[(&str, &[&str])] = &[
         &[
             "axum",
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -66,6 +87,7 @@ const RULES: &[(&str, &[&str])] = &[
         &[
             "axum",
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::services",
@@ -79,6 +101,7 @@ const RULES: &[(&str, &[&str])] = &[
         &[
             "axum",
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::services",
@@ -91,6 +114,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/migration",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::services",
@@ -103,6 +127,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/models.rs",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -114,6 +139,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/vocabulary.rs",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -125,6 +151,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/error.rs",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -136,6 +163,7 @@ const RULES: &[(&str, &[&str])] = &[
         "src/http/events.rs",
         &[
             "crate::discord",
+            "crate::email",
             "crate::github",
             "crate::mcp",
             "crate::http::routes",
@@ -148,7 +176,7 @@ const RULES: &[(&str, &[&str])] = &[
 /// Top-level modules of the crate; anything else under `src/` is a file the
 /// composition root owns. See the README's "Top-level modules".
 const TOP_LEVEL_MODULES: &[&str] = &[
-    "app", "bin", "discord", "github", "http", "lib", "main", "mcp",
+    "app", "bin", "discord", "email", "github", "http", "lib", "main", "mcp",
 ];
 
 fn rule(directory: &str) -> &'static [&'static str] {
@@ -477,7 +505,7 @@ fn integrations_never_reach_into_each_other() {
 
 #[test]
 fn integrations_stay_below_the_rest_surface() {
-    for integration in ["src/discord", "src/github", "src/mcp"] {
+    for integration in ["src/discord", "src/email", "src/github", "src/mcp"] {
         assert_eq!(
             violations(
                 "use crate::http::{routes::projects, router::app, state::AppState};",
@@ -520,8 +548,16 @@ fn the_core_never_reaches_up_into_integrations_or_handlers() {
         violations("use crate::discord::alerts;", 2, rule("src/http/models.rs")),
         ["crate::discord"]
     );
+    assert_eq!(
+        violations(
+            "use crate::email::client::EmailClient;",
+            2,
+            rule("src/http/platform")
+        ),
+        ["crate::email"]
+    );
     assert!(violations(
-        "use crate::http::{entities::tasks, platform::email::EmailChannel, vocabulary::MemberRole};",
+        "use crate::http::{entities::tasks, platform::tokens::hash_token, vocabulary::MemberRole};",
         3,
         rule("src/http/services")
     )

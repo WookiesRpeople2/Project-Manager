@@ -7,17 +7,17 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use project_manager::{
     app,
     discord::{self, client::DiscordBot, DiscordChannel},
+    email::{
+        alerts::{self as email_alerts, EmailChannel},
+        client::EmailClient,
+    },
     http::{
         events::ProjectEvents,
         migration,
-        platform::{email::EmailClient, files::ObjectStore, secret_box::SecretBox},
+        platform::{files::ObjectStore, secret_box::SecretBox},
         services::{
-            alert_settings::AlertSettings,
-            features::Features,
-            notifications::{email::EmailChannel, worker},
-            projects::Projects,
-            sprints::Sprints,
-            tasks::Tasks,
+            alert_settings::AlertSettings, features::Features, projects::Projects,
+            sprints::Sprints, tasks::Tasks,
         },
         state::AppState,
     },
@@ -89,7 +89,7 @@ async fn main() -> anyhow::Result<()> {
     migration::run(&db).await?;
 
     if let Some(email) = email.clone() {
-        worker::spawn(db.clone(), EmailChannel::new(email, origin.clone()));
+        email_alerts::spawn(db.clone(), EmailChannel::new(email, origin.clone()));
     }
     if let Some((bot, secrets)) = discord.clone().zip(integrations_secrets.clone()) {
         discord::alerts::spawn(

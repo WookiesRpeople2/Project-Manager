@@ -24,7 +24,7 @@ use super::store::{
 use crate::http::{
     error::{AppError, AppResult},
     models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
-    services::notifications::hash_token,
+    platform::tokens::hash_token,
 };
 
 pub const MCP_PATH: &str = "/api/mcp";
