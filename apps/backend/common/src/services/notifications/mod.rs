@@ -1,6 +1,4 @@
-pub mod discord;
 pub mod email;
-pub mod settings;
 pub mod worker;
 
 use chrono::{Duration, Utc};
@@ -12,13 +10,13 @@ use crate::{
     services::template::VerifyEmail,
 };
 
-pub(crate) fn stalled_task_age(event: &StalledTaskEvent) -> i64 {
+pub fn stalled_task_age(event: &StalledTaskEvent) -> i64 {
     (Utc::now() - event.column_entered_at)
         .num_days()
         .max(i64::from(event.stalled_task_days))
 }
 
-pub(crate) fn board_url(frontend_origin: &str, project_id: uuid::Uuid) -> String {
+pub fn board_url(frontend_origin: &str, project_id: uuid::Uuid) -> String {
     format!(
         "{}/projects/{}",
         frontend_origin.trim_end_matches('/'),

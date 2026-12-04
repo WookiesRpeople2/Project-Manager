@@ -3,6 +3,7 @@ use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
+use crate::http::platform::files;
 use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
@@ -12,7 +13,6 @@ use common::{
     error::AppError,
     events::ProjectEvent,
     models::{CreateIframeMockupRequest, OkResponse, TaskMockup},
-    platform::files,
     vocabulary::MockupKind,
 };
 

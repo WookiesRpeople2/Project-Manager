@@ -1,5 +1,5 @@
-//! In-memory fakes and OAuth flow helpers for tests, in this crate and in the
-//! entry-point crate (through the `testing` feature).
+//! In-memory fakes for tests, in this crate and in the entry-point crate (through
+//! the `testing` feature).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -12,11 +12,9 @@ use uuid::Uuid;
 use crate::{
     error::AppResult,
     models::ConnectedApp,
-    platform::files::ObjectStore,
-    repositories::oauth::{
+    repositories::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
-    services::oauth::OAuth,
 };
 
 pub const ORIGIN: &str = "https://pm.example.com";
@@ -256,10 +254,6 @@ impl MemoryOAuthRepository {
     }
 }
 
-pub fn oauth() -> OAuth {
-    OAuth::new(MemoryOAuthRepository::default(), ORIGIN)
-}
-
 pub const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 pub const VERIFIER: &str = "dBjftJeZ4CVP-mJ92K9pPC6OoiZ7c1XQfyXqrd8IuWa";
 
@@ -267,64 +261,4 @@ pub fn challenge(verifier: &str) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use sha2::{Digest, Sha256};
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-}
-
-/// Runs the whole OAuth flow through the service and returns an MCP access token.
-pub async fn access_token(oauth: &OAuth, user: uuid::Uuid) -> String {
-    connect(oauth, user).await.1.access_token
-}
-
-/// Registers a public client, approves it for `user` and redeems the code.
-pub async fn connect(
-    oauth: &OAuth,
-    user: uuid::Uuid,
-) -> (String, crate::services::oauth::TokenResponse) {
-    use crate::{
-        models::OAuthAuthorizationRequest,
-        services::oauth::{ClientRegistration, TokenRequest},
-    };
-    let client = oauth
-        .register(ClientRegistration {
-            client_name: Some("Test".into()),
-            redirect_uris: Some(vec![CALLBACK.into()]),
-            token_endpoint_auth_method: None,
-        })
-        .await
-        .unwrap();
-    let request = OAuthAuthorizationRequest {
-        response_type: Some("code".into()),
-        client_id: Some(client.client_id.clone()),
-        redirect_uri: Some(CALLBACK.into()),
-        code_challenge: Some(challenge(VERIFIER)),
-        code_challenge_method: Some("S256".into()),
-        ..Default::default()
-    };
-    let redirect = oauth.decide(user, &request, true).await.unwrap();
-    let code = url::Url::parse(&redirect)
-        .unwrap()
-        .query_pairs()
-        .find(|(key, _)| key == "code")
-        .unwrap()
-        .1
-        .into_owned();
-    let tokens = oauth
-        .exchange(TokenRequest {
-            grant_type: Some("authorization_code".into()),
-            code: Some(code),
-            code_verifier: Some(VERIFIER.into()),
-            client_id: Some(client.client_id.clone()),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    (client.client_id, tokens)
-}
-
-/// An object store client that is never reached: for tests of routes that do not touch files.
-pub fn offline_store() -> ObjectStore {
-    let s3 = aws_sdk_s3::Config::builder()
-        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-        .region(aws_sdk_s3::config::Region::new("test"))
-        .build();
-    ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into())
 }

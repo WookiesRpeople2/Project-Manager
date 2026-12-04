@@ -6,19 +6,15 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use common::{
     events::ProjectEvents,
-    platform::{
-        discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
-        secret_box::SecretBox,
-    },
+    platform::{discord::DiscordBot, email::EmailClient, migrations, secret_box::SecretBox},
     repositories::{
-        features::FeatureRepository, notifications::PgNotificationRepository,
-        oauth::PgOAuthRepository, projects::ProjectRepository, sprints::SprintRepository,
-        tasks::PgTaskRepository,
+        FeatureRepository, PgAlertSettingsRepository, PgDiscordNotificationRepository,
+        PgNotificationRepository, PgOAuthRepository, PgTaskRepository, ProjectRepository,
+        SprintRepository,
     },
     services::{
         features::Features,
-        notifications::{email::EmailChannel, settings::AlertSettings, worker},
-        oauth::OAuth,
+        notifications::{email::EmailChannel, worker},
         projects::Projects,
         sprints::Sprints,
         tasks::Tasks,
@@ -26,8 +22,12 @@ use common::{
 };
 use project_manager::{
     app,
-    discord::{self, repositories::notifications::PgDiscordNotificationRepository, DiscordChannel},
-    http::{repositories::alert_settings::PgAlertSettingsRepository, state::AppState},
+    discord::{self, DiscordChannel},
+    http::{
+        platform::files::ObjectStore,
+        services::{alert_settings::AlertSettings, oauth::OAuth},
+        state::AppState,
+    },
 };
 
 #[tokio::main]
@@ -95,19 +95,19 @@ async fn main() -> anyhow::Result<()> {
 
     migrations::run(&db).await?;
 
-    let notifications = PgNotificationRepository::new(db.clone());
-    worker::spawn(
-        notifications,
-        email
-            .clone()
-            .map(|client| EmailChannel::new(client, origin.clone())),
-        PgDiscordNotificationRepository::new(db.clone()),
-        discord
-            .clone()
-            .zip(integrations_secrets.clone())
-            .map(|(bot, secrets)| DiscordChannel::new(bot, secrets)),
-        origin.clone(),
-    );
+    if let Some(email) = email.clone() {
+        worker::spawn(
+            PgNotificationRepository::new(db.clone()),
+            EmailChannel::new(email, origin.clone()),
+        );
+    }
+    if let Some((bot, secrets)) = discord.clone().zip(integrations_secrets.clone()) {
+        discord::alerts::spawn(
+            PgDiscordNotificationRepository::new(db.clone()),
+            DiscordChannel::new(bot, secrets),
+            origin.clone(),
+        );
+    }
 
     let events = ProjectEvents::default();
     let tasks = Tasks::new(PgTaskRepository::new(db.clone()), events.clone());

@@ -17,7 +17,7 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
 
-use common::services::oauth::{
+use crate::http::services::oauth::{
     ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
     AUTH_METHODS, GRANT_TYPES, MCP_PATH, MCP_SCOPE, PROTECTED_RESOURCE_PATH,
 };

@@ -4,7 +4,7 @@ use crate::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{BoardColumn, CreateColumnRequest, CreateProjectRequest, Project},
-    repositories::projects::ProjectRepository,
+    repositories::ProjectRepository,
 };
 
 /// Projects and their board columns, shared by the REST API and MCP.

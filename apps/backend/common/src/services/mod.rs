@@ -1,6 +1,5 @@
 pub mod features;
 pub mod notifications;
-pub mod oauth;
 pub mod projects;
 pub mod sprints;
 pub mod tasks;

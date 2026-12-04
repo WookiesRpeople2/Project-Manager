@@ -624,7 +624,7 @@ pub struct OAuthRedirect {
 }
 
 /// An MCP client the user authorized; revoking it ends the client's access.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow, ToSchema)]
 pub struct ConnectedApp {
     pub id: Uuid,
     pub client_name: String,

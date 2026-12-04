@@ -15,9 +15,7 @@ use common::{
         OkResponse, Project, ProjectBoard, ProjectMemberView, Task, UpdateColumnRequest,
         UpdateProjectRequest,
     },
-    repositories::projects::{
-        columns_of, lock_project_for_column_change, require_unique_column_name,
-    },
+    repositories::{columns_of, lock_project_for_column_change, require_unique_column_name},
     services::projects::validate_column_name,
     vocabulary::MemberRole,
 };
@@ -64,7 +62,7 @@ pub async fn get_project(
     .bind(project_id)
     .fetch_all(&state.db)
     .await?;
-    common::repositories::tasks::attach_feature_ids(&state.db, &mut tasks).await?;
+    common::repositories::attach_feature_ids(&state.db, &mut tasks).await?;
 
     let features = sqlx::query_as::<_, Feature>(
         "SELECT id, project_id, name, description, color, created_at

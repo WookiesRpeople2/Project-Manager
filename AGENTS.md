@@ -22,15 +22,23 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
 ## Backend changes
 
 - The backend is a modular monolith of two crates. `apps/backend/common` holds
-  the shared domain: models, services (policy), repositories (SQL), and platform
-  (migrations and external clients). `apps/backend` holds the entry points,
-  `src/http` (REST, OAuth, and MCP under `http/mcp`) and `src/discord`, which use
-  `common` and never each other. `common` must not depend on axum.
-- Keep startup wiring in `apps/backend/src/main.rs`. Put notification scheduling
-  in `apps/backend/common/src/services/notifications/worker.rs`.
-- Declare an entry point's repository with `common::repository!` in its
-  `repositories` folder: one SQL statement per trait method, no hand-written
-  struct or binds. Postgres tests are `#[ignore]`d; run them with
+  what both entry points share: models, services (policy), repositories (SQL),
+  and platform (migrations and the email and Discord clients). `apps/backend`
+  holds the entry points, `src/http` and `src/discord`, which use `common` and
+  never each other. Code only one entry point uses lives in that entry point:
+  HTTP-only services and clients (OAuth, alert settings, GitHub, files) in
+  `src/http/services` and `src/http/platform`, MCP in `src/http/mcp`, and
+  Discord alert delivery in `src/discord/alerts.rs`. `common` must not depend
+  on axum.
+- Keep startup wiring in `apps/backend/src/main.rs`. Email notification
+  scheduling lives in `apps/backend/common/src/services/notifications/worker.rs`
+  and Discord alert scheduling in `apps/backend/src/discord/alerts.rs`.
+- Declare every repository with `repository!` in
+  `apps/backend/common/src/repositories.rs` (the macro is in
+  `common/src/macros.rs`): one SQL statement per method, no hand-written struct
+  or binds. Declare a `pub trait` in the macro when a service needs a fake in
+  tests, or use `impl { .. }` for plain methods. Entry points never declare
+  repositories. Postgres tests are `#[ignore]`d; run them with
   `DATABASE_URL=… cargo test --workspace -- --ignored`.
 - Return `ApiResult` from HTTP handlers. `?` turns an `AppError` into `ApiError`,
   which maps it to a status code.

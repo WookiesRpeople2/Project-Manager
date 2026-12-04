@@ -3,25 +3,46 @@ use std::{fs, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{ext::IdentExt, visit::Visit, UseTree};
 
-// Each row names a module directory, relative to apps/backend, and the path
-// prefixes its files may not use. `crate::` is the crate the directory belongs to:
-// `common/src` is the shared domain crate, `src` the entry-point crate.
-// Cargo already stops `common` from using the entry points, because it does not
-// depend on them. Add a row here when a module needs another restriction.
+// Each row names a module (a directory or file, relative to apps/backend) and the
+// path prefixes its files may not use. `crate::` is the crate the module belongs
+// to: `common/src` is the shared domain crate, `src` the entry-point crate. Cargo
+// already stops `common` from using the entry points, because it does not depend
+// on them. Add a row here when a module needs another restriction.
 const RULES: &[(&str, &[&str])] = &[
     (
         "common/src/platform",
         &["crate::repositories", "crate::services"],
     ),
-    ("common/src/repositories", &["crate::services"]),
+    ("common/src/repositories.rs", &["crate::services"]),
     ("common/src/services", &["sqlx"]),
-    ("src/discord", &["crate::http", "common::repositories"]),
-    ("src/http", &["crate::discord"]),
+    // Entry points use common's repositories but never declare their own.
+    ("src/discord", &["crate::http", "common::repository"]),
+    ("src/http", &["crate::discord", "common::repository"]),
+    (
+        "src/http/services",
+        &[
+            "axum",
+            "sqlx",
+            "crate::http::mcp",
+            "crate::http::oauth",
+            "crate::http::routes",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/platform",
+        &[
+            "axum",
+            "crate::http::services",
+            "crate::http::routes",
+            "common::repositories",
+            "common::services",
+        ],
+    ),
     (
         "src/http/mcp",
         &[
             "crate::http::oauth",
-            "crate::http::repositories",
             "crate::http::routes",
             "crate::http::state",
             "common::repositories",
@@ -186,6 +207,20 @@ fn violations(source: &str, depth: usize, forbidden: &'static [&'static str]) ->
     dependencies.violations
 }
 
+fn check_file(
+    path: &Path,
+    depth: usize,
+    forbidden: &'static [&'static str],
+    errors: &mut Vec<String>,
+) {
+    for target in violations(&fs::read_to_string(path).unwrap(), depth, forbidden) {
+        errors.push(format!(
+            "{} imports {target}, which this layer disallows",
+            path.display()
+        ));
+    }
+}
+
 fn check_directory(
     directory: &Path,
     depth: usize,
@@ -198,12 +233,7 @@ fn check_directory(
             check_directory(&path, depth + 1, forbidden, errors);
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let file_depth = depth + usize::from(path.file_name().unwrap() != "mod.rs");
-            for target in violations(&fs::read_to_string(&path).unwrap(), file_depth, forbidden) {
-                errors.push(format!(
-                    "{} imports {target}, which this layer disallows",
-                    path.display()
-                ));
-            }
+            check_file(&path, file_depth, forbidden, errors);
         }
     }
 }
@@ -218,7 +248,12 @@ fn layers_only_depend_in_the_allowed_direction() {
             .skip_while(|part| *part != "src")
             .count()
             - 1;
-        check_directory(&backend.join(directory), depth, forbidden, &mut errors);
+        let module = backend.join(directory);
+        if module.is_dir() {
+            check_directory(&module, depth, forbidden, &mut errors);
+        } else {
+            check_file(&module, depth, forbidden, &mut errors);
+        }
     }
     errors.sort();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
@@ -255,20 +290,20 @@ fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
         violations(
             "mod child { pub use super::super::services::*; }",
             1,
-            rule("common/src/repositories")
+            rule("common/src/repositories.rs")
         ),
         ["crate::services"]
     );
     assert_eq!(
         violations(
-            "fn handler() -> (crate::http::Type, common::repositories::Type) { todo!() }",
+            "fn handler() -> (crate::http::routes::Type, sqlx::PgPool) { todo!() }",
             2,
-            rule("src/discord")
+            rule("src/http/mcp")
         ),
-        ["common::repositories", "crate::http"]
+        ["crate::http::routes", "sqlx"]
     );
     assert!(violations(
-        "use crate::{platform::discord::Client, repositories::notifications::Store};",
+        "use crate::{platform::discord::Client, repositories::Store};",
         1,
         rule("common/src/services")
     )
@@ -309,22 +344,63 @@ fn dependency_rules_handle_macros_and_crate_root_imports() {
 }
 
 #[test]
-fn discord_declares_repositories_with_the_macro_but_not_shared_ones() {
-    let discord = rule("src/discord");
+fn entry_points_use_common_repositories_but_never_declare_their_own() {
+    for entry_point in ["src/discord", "src/http"] {
+        assert_eq!(
+            violations(
+                "common::repository! { pub struct Store; impl { fn get() -> anyhow::Result<()> { query execute \"SELECT 1\" } } }",
+                2,
+                rule(entry_point)
+            ),
+            ["common::repository"]
+        );
+        assert!(violations(
+            "use common::repositories::{PgDiscordNotificationRepository, PgOAuthRepository};",
+            2,
+            rule(entry_point)
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+fn repositories_never_reach_up_to_services() {
+    let repositories = rule("common/src/repositories.rs");
+    assert_eq!(
+        violations("use crate::services::tasks::Tasks;", 1, repositories),
+        ["crate::services"]
+    );
     assert!(violations(
-        "common::repository! { pub struct Store; impl Port { fn get() -> anyhow::Result<()> { query execute \"SELECT 1\" } } }",
-        2,
-        discord
+        "crate::repository! { pub struct Store; impl { fn get() -> AppResult<()> { query execute \"SELECT 1\" } } }",
+        1,
+        repositories
     )
     .is_empty());
-    assert!(violations("use sqlx::{FromRow, PgPool};", 2, discord).is_empty());
+}
+
+#[test]
+fn http_services_and_platform_stay_below_the_handlers() {
     assert_eq!(
         violations(
-            "use common::repositories::notifications::PgNotificationRepository;",
-            2,
-            discord
+            "use axum::Json; use crate::http::{routes::oauth, state::AppState};",
+            3,
+            rule("src/http/services")
         ),
-        ["common::repositories"]
+        ["axum", "crate::http::routes", "crate::http::state"]
+    );
+    assert!(violations(
+        "use common::repositories::OAuthRepository; use crate::http::platform::client_metadata::fetch;",
+        3,
+        rule("src/http/services")
+    )
+    .is_empty());
+    assert_eq!(
+        violations(
+            "use crate::http::services::oauth::OAuth; use common::repositories::PgOAuthRepository;",
+            3,
+            rule("src/http/platform")
+        ),
+        ["common::repositories", "crate::http::services"]
     );
 }
 
@@ -356,16 +432,12 @@ fn mcp_shares_oauth_with_the_rest_of_http_only_through_services() {
         ]
     );
     assert_eq!(
-        violations(
-            "use common::repositories::oauth::PgOAuthRepository;",
-            2,
-            mcp
-        ),
+        violations("use common::repositories::PgOAuthRepository;", 2, mcp),
         ["common::repositories"]
     );
     assert_eq!(violations("use sqlx::PgPool;", 2, mcp), ["sqlx"]);
     assert!(violations(
-        "use crate::http::{ApiError, Json}; use common::services::oauth::OAuth;",
+        "use crate::http::{ApiError, Json}; use crate::http::services::oauth::OAuth;",
         2,
         mcp
     )

@@ -6,7 +6,6 @@ use axum::{
 };
 use common::{
     models::UpdateTaskRequest,
-    services::notifications::settings::AlertSettings,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
         SprintStatus, TaskPriority,
@@ -14,12 +13,15 @@ use common::{
 };
 use common::{
     repositories::{
-        features::FeatureRepository, projects::ProjectRepository, sprints::SprintRepository,
+        AlertSettingsRepository, FeatureRepository, PgAlertSettingsRepository, ProjectRepository,
+        SprintRepository,
     },
     services::{features::Features, projects::Projects, sprints::Sprints},
 };
 use project_manager::http::{
-    auth, repositories::alert_settings::PgAlertSettingsRepository, router, state::AppState,
+    auth, router,
+    services::{alert_settings::AlertSettings, oauth::OAuth},
+    state::AppState,
     MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
 };
 use tower::ServiceExt;
@@ -30,15 +32,15 @@ fn offline_state() -> AppState {
     AppState {
         events: Default::default(),
         tasks: common::services::tasks::Tasks::new(
-            common::repositories::tasks::PgTaskRepository::new(db.clone()),
+            common::repositories::PgTaskRepository::new(db.clone()),
             Default::default(),
         ),
         projects: Projects::new(ProjectRepository::new(db.clone()), Default::default()),
         features: Features::new(FeatureRepository::new(db.clone()), Default::default()),
         sprints: Sprints::new(SprintRepository::new(db.clone()), Default::default()),
         alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
-        oauth: common::services::oauth::OAuth::new(
-            common::repositories::oauth::PgOAuthRepository::new(db.clone()),
+        oauth: OAuth::new(
+            common::repositories::PgOAuthRepository::new(db.clone()),
             "http://localhost",
         ),
         db,
@@ -54,8 +56,19 @@ fn offline_state() -> AppState {
         discord_callback_url: String::new(),
         integrations_secrets: None,
         oauth_states: Arc::default(),
-        store: common::testing::offline_store(),
+        store: offline_store(),
     }
+}
+
+fn offline_store() -> project_manager::http::platform::files::ObjectStore {
+    let s3 = aws_sdk_s3::Config::builder()
+        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
+        .region(aws_sdk_s3::config::Region::new("test"))
+        .build();
+    project_manager::http::platform::files::ObjectStore::new(
+        aws_sdk_s3::Client::from_conf(s3),
+        "test".into(),
+    )
 }
 
 async fn status_of(path: &str) -> StatusCode {
@@ -271,7 +284,7 @@ struct AlertSettingsFixture {
 }
 
 #[async_trait::async_trait]
-impl common::services::notifications::settings::AlertSettingsRepository for AlertSettingsFixture {
+impl AlertSettingsRepository for AlertSettingsFixture {
     async fn member_role(
         &self,
         project_id: Uuid,

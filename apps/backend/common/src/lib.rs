@@ -4,6 +4,7 @@
 
 pub mod error;
 pub mod events;
+pub mod macros;
 pub mod models;
 pub mod platform;
 pub mod repositories;

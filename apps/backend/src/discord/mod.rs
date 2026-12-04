@@ -1,13 +1,14 @@
+pub mod alerts;
 mod interactions;
-pub mod repositories;
 pub use interactions::{register_commands, router};
+
+use self::alerts::DiscordDelivery;
 
 use common::{
     platform::{
         discord::{DiscordBot, DiscordMessage},
         secret_box::SecretBox,
     },
-    services::notifications::discord::DiscordDelivery,
     vocabulary::DiscordTargetKind,
 };
 

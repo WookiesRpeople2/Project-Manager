@@ -15,7 +15,7 @@ use common::{
         CreateObjectiveRequest, CreateSprintRequest, OkResponse, Sprint, SprintAutomation,
         SprintDetail, SprintObjective, UpdateObjectiveRequest, UpdateSprintRequest,
     },
-    repositories::sprints::{load_detail, load_objectives, lock_sprint_schedule, SPRINT_COLS},
+    repositories::{load_detail, load_objectives, lock_sprint_schedule, SPRINT_COLS},
     vocabulary::{MemberRole, SprintStatus},
 };
 

@@ -7,13 +7,13 @@ use uuid::Uuid;
 
 use common::{
     error::AppError,
-    platform::{
-        discord::DiscordBot, email::EmailClient, files::ObjectStore, secret_box::SecretBox,
-    },
-    services::{
-        features::Features, notifications::settings::AlertSettings, oauth::OAuth,
-        projects::Projects, sprints::Sprints, tasks::Tasks,
-    },
+    platform::{discord::DiscordBot, email::EmailClient, secret_box::SecretBox},
+    services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
+};
+
+use crate::http::{
+    platform::files::ObjectStore,
+    services::{alert_settings::AlertSettings, oauth::OAuth},
 };
 
 #[derive(Clone)]

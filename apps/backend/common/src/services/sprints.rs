@@ -4,7 +4,7 @@ use crate::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateObjectiveRequest, CreateSprintRequest, SprintDetail, SprintObjective},
-    repositories::sprints::{NewSprint, SprintRepository},
+    repositories::{NewSprint, SprintRepository},
     vocabulary::SprintStatus,
 };
 

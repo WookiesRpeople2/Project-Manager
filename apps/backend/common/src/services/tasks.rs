@@ -2,7 +2,7 @@ use crate::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    repositories::tasks::TaskRepository,
+    repositories::TaskRepository,
 };
 use std::sync::Arc;
 

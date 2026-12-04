@@ -4,7 +4,7 @@ use crate::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateFeatureRequest, Feature},
-    repositories::features::FeatureRepository,
+    repositories::FeatureRepository,
 };
 
 const DEFAULT_COLOR: &str = "#0D9488";

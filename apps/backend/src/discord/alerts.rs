@@ -1,25 +1,14 @@
+//! Discord sprint reminders and stalled-task alerts: what is due, whether it was
+//! already sent, and the message each destination gets.
+
 use std::future::Future;
 
-use crate::{
+use common::{
     models::{DiscordSprintReminder, DiscordStalledTask},
+    repositories::DiscordNotificationRepository,
+    services::notifications::{board_url, stalled_task_age, worker::POLL_INTERVAL},
     vocabulary::DiscordTargetKind,
 };
-
-use super::{board_url, stalled_task_age};
-
-pub trait DiscordNotificationRepository: Sync {
-    fn discord_sprint_reminders(
-        &self,
-    ) -> impl Future<Output = anyhow::Result<Vec<DiscordSprintReminder>>> + Send;
-    fn discord_stalled_tasks(
-        &self,
-    ) -> impl Future<Output = anyhow::Result<Vec<DiscordStalledTask>>> + Send;
-    fn claim(
-        &self,
-        kind: &str,
-        dedupe_key: &str,
-    ) -> impl Future<Output = anyhow::Result<bool>> + Send;
-}
 
 pub trait DiscordDelivery: Sync {
     fn resolve_channel_id(
@@ -30,6 +19,31 @@ pub trait DiscordDelivery: Sync {
     ) -> impl Future<Output = Option<String>> + Send;
 
     fn send(&self, channel_id: &str, content: String) -> impl Future<Output = ()> + Send;
+}
+
+/// Sends due Discord reminders and alerts every notification poll interval.
+pub fn spawn(
+    repository: impl DiscordNotificationRepository + 'static,
+    delivery: impl DiscordDelivery + Send + 'static,
+    frontend_origin: String,
+) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(POLL_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            if let Err(error) =
+                dispatch_sprint_reminders(&repository, &delivery, &frontend_origin).await
+            {
+                tracing::error!("discord sprint reminders failed: {error:#}");
+            }
+            if let Err(error) =
+                dispatch_stalled_tasks(&repository, &delivery, &frontend_origin).await
+            {
+                tracing::error!("discord stalled task alerts failed: {error:#}");
+            }
+        }
+    });
 }
 
 pub async fn dispatch_sprint_reminders(

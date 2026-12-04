@@ -3,9 +3,10 @@ pub mod forms;
 pub mod mcp;
 pub mod oauth;
 mod openapi;
-pub mod repositories;
+pub mod platform;
 pub mod router;
 mod routes;
+pub mod services;
 pub mod state;
 mod ws;
 

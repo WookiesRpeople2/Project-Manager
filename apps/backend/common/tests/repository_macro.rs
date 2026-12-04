@@ -2,7 +2,7 @@
 //! body form, check the offline behaviour everywhere, and run the queries against
 //! Postgres when `DATABASE_URL` is set (`cargo test -- --ignored`).
 
-use std::{future::Future, time::Duration};
+use std::time::Duration;
 
 use common::error::{AppError, AppResult};
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
@@ -13,30 +13,12 @@ pub struct Note {
     pub body: String,
 }
 
-/// A port declared with `async_trait`, like the services' object-safe repositories.
-#[async_trait::async_trait]
-pub trait Notes: Send + Sync {
-    async fn create_table(&self) -> AppResult<()>;
-    async fn insert(&self, id: i32, body: &str) -> AppResult<bool>;
-    async fn body(&self, id: i32) -> AppResult<String>;
-    async fn find(&self, id: i32) -> AppResult<Option<Note>>;
-    async fn all(&self) -> AppResult<Vec<Note>>;
-    async fn rename(&self, id: i32, body: String) -> AppResult<()>;
-    async fn count(&self) -> AppResult<i64>;
-}
-
-/// A port with native `async fn` returning `anyhow`, like the notification repositories.
-pub trait Bodies: Sync {
-    fn bodies(&self) -> impl Future<Output = anyhow::Result<Vec<String>>> + Send;
-    fn shout(&self, id: i32) -> impl Future<Output = anyhow::Result<Option<String>>> + Send;
-}
-
 common::repository! {
     /// Notes kept in a temporary table.
     pub struct PgNotes;
 
-    #[async_trait::async_trait]
-    impl Notes {
+    /// The trait the macro declares, so services can hold `Arc<dyn Notes>`.
+    pub trait Notes {
         fn create_table() -> AppResult<()> {
             query execute "CREATE TEMP TABLE IF NOT EXISTS notes (id INT PRIMARY KEY, body TEXT NOT NULL)"
         }
@@ -44,6 +26,11 @@ common::repository! {
         fn insert(id: i32, body: &str) -> AppResult<bool> {
             query execute "INSERT INTO notes (id, body) VALUES ($1, $2) ON CONFLICT DO NOTHING"
                 => |done| done.rows_affected() > 0
+        }
+
+        fn insert_note(note: &Note) -> AppResult<()> {
+            query execute "INSERT INTO notes (id, body) VALUES ($1, $2)"
+                binds(note.id, &note.body)
         }
 
         fn body(id: i32) -> AppResult<String> {
@@ -71,8 +58,13 @@ common::repository! {
             }
         }
     }
+}
 
-    impl Bodies {
+common::repository! {
+    /// Plain methods on the struct, returning `anyhow` errors.
+    pub struct PgBodies;
+
+    impl {
         fn bodies() -> anyhow::Result<Vec<String>> {
             query_scalar fetch_all "SELECT body FROM notes ORDER BY id"
         }
@@ -97,6 +89,7 @@ async fn the_repository_is_a_cloneable_struct_built_from_a_pool() {
     let notes = PgNotes::new(unreachable_pool());
     let shared: std::sync::Arc<dyn Notes> = std::sync::Arc::new(notes.clone());
     drop(shared);
+    let _bodies = PgBodies::new(unreachable_pool()).clone();
 }
 
 #[tokio::test]
@@ -109,7 +102,10 @@ async fn database_errors_convert_into_the_methods_error_type() {
         Err(AppError::Sqlx(_))
     ));
     assert!(matches!(notes.count().await, Err(AppError::Sqlx(_))));
-    let error = notes.bodies().await.unwrap_err();
+    let error = PgBodies::new(unreachable_pool())
+        .bodies()
+        .await
+        .unwrap_err();
     assert!(error.downcast_ref::<sqlx::Error>().is_some());
 }
 
@@ -123,12 +119,20 @@ async fn every_body_form_runs_its_query() {
         .connect(&url)
         .await
         .unwrap();
-    let notes = PgNotes::new(pool);
+    let notes = PgNotes::new(pool.clone());
+    let bodies = PgBodies::new(pool);
     notes.create_table().await.unwrap();
 
     assert!(notes.insert(2, "second").await.unwrap());
     assert!(notes.insert(1, "first").await.unwrap());
     assert!(!notes.insert(1, "duplicate").await.unwrap());
+    notes
+        .insert_note(&Note {
+            id: 3,
+            body: "third".into(),
+        })
+        .await
+        .unwrap();
 
     assert_eq!(notes.body(1).await.unwrap(), "first");
     assert!(matches!(
@@ -155,11 +159,18 @@ async fn every_body_form_runs_its_query() {
             Note {
                 id: 2,
                 body: "renamed".into()
+            },
+            Note {
+                id: 3,
+                body: "third".into()
             }
         ]
     );
-    assert_eq!(notes.count().await.unwrap(), 2);
-    assert_eq!(notes.bodies().await.unwrap(), ["first", "renamed"]);
-    assert_eq!(notes.shout(1).await.unwrap().as_deref(), Some("FIRST"));
-    assert_eq!(notes.shout(9).await.unwrap(), None);
+    assert_eq!(notes.count().await.unwrap(), 3);
+    assert_eq!(
+        bodies.bodies().await.unwrap(),
+        ["first", "renamed", "third"]
+    );
+    assert_eq!(bodies.shout(1).await.unwrap().as_deref(), Some("FIRST"));
+    assert_eq!(bodies.shout(9).await.unwrap(), None);
 }

@@ -13,8 +13,9 @@ use common::{
         ConnectedApp, OAuthAuthorizationRequest, OAuthConsent, OAuthDecisionRequest, OAuthRedirect,
         OkResponse,
     },
-    services::oauth::InvalidAuthorization,
 };
+
+use crate::http::services::oauth::InvalidAuthorization;
 
 fn shown(InvalidAuthorization(message): InvalidAuthorization) -> AppError {
     AppError::BadRequest(message)

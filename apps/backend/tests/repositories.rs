@@ -1,16 +1,13 @@
-//! The repositories the entry points declare with `common::repository!`, run against
-//! the real schema. Needs Postgres: `DATABASE_URL=… cargo test -- --ignored`.
+//! The repositories behind the Discord alerts and the HTTP alert settings, run
+//! against the real schema. Needs Postgres: `DATABASE_URL=… cargo test -- --ignored`.
 
 use common::{
     platform::migrations,
-    services::notifications::{
-        discord::DiscordNotificationRepository, settings::AlertSettingsRepository,
+    repositories::{
+        AlertSettingsRepository, DiscordNotificationRepository, PgAlertSettingsRepository,
+        PgDiscordNotificationRepository,
     },
     vocabulary::{DiscordTargetKind, MemberRole},
-};
-use project_manager::{
-    discord::repositories::notifications::PgDiscordNotificationRepository,
-    http::repositories::alert_settings::PgAlertSettingsRepository,
 };
 use sqlx::PgPool;
 use tokio::sync::OnceCell;

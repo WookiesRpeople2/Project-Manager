@@ -7,7 +7,7 @@ use aws_sdk_s3::{
 use bytes::Bytes;
 use uuid::Uuid;
 
-use crate::{
+use common::{
     error::{AppError, AppResult},
     vocabulary::DocumentKind,
 };

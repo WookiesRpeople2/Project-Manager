@@ -18,10 +18,10 @@ use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
 
-use crate::{
+use common::{
     error::{AppError, AppResult},
     models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
-    repositories::oauth::{
+    repositories::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
     services::notifications::hash_token,

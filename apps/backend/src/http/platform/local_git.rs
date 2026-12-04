@@ -2,11 +2,12 @@ use std::path::Path;
 
 use chrono::{TimeZone, Utc};
 
-use crate::{
+use common::{
     error::{AppError, AppResult},
-    platform::github::NormalizedCommit,
     vocabulary::RepoKind,
 };
+
+use crate::http::platform::github::NormalizedCommit;
 
 pub async fn fetch_local_commits(path: &str) -> AppResult<Vec<NormalizedCommit>> {
     let p = Path::new(path);

@@ -14,6 +14,7 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
+use crate::http::platform::files;
 use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
@@ -23,7 +24,6 @@ use common::{
     error::AppError,
     events::ProjectEvent,
     models::{CreateTextDocumentRequest, DocFolder, Document, OkResponse, UpdateDocumentRequest},
-    platform::files,
     vocabulary::DocumentKind,
 };
 

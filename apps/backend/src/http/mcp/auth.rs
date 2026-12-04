@@ -10,7 +10,7 @@ use axum::{
 use serde_json::json;
 use uuid::Uuid;
 
-use common::services::oauth::{OAuth, MCP_SCOPE};
+use crate::http::services::oauth::{OAuth, MCP_SCOPE};
 
 use super::McpState;
 use crate::http::ApiError;

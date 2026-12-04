@@ -25,15 +25,11 @@ use common::{
         CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest, CreateProjectRequest,
         CreateSprintRequest, CreateTaskRequest,
     },
-    services::{
-        features::Features,
-        oauth::{OAuth, MCP_PATH},
-        projects::Projects,
-        sprints::Sprints,
-        tasks::Tasks,
-    },
+    services::{features::Features, projects::Projects, sprints::Sprints, tasks::Tasks},
     vocabulary::TaskPriority,
 };
+
+use crate::http::services::oauth::{OAuth, MCP_PATH};
 
 use self::auth::McpUser;
 

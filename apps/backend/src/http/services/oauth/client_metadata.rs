@@ -7,7 +7,7 @@ use super::{
     allowed_redirect, OAuthClient, AUTH_METHOD_NONE, MAX_CLIENT_NAME_LENGTH, MAX_REDIRECT_URIS,
     MAX_URI_LENGTH,
 };
-use crate::platform::client_metadata::fetch;
+use crate::http::platform::client_metadata::fetch;
 
 const MAX_CACHED_CLIENTS: usize = 256;
 
@@ -114,8 +114,8 @@ mod tests {
     #[tokio::test]
     async fn cached_metadata_client_can_authorize_and_exchange_a_code() {
         use super::super::{OAuth, TokenRequest};
-        use crate::models::OAuthAuthorizationRequest;
-        use crate::testing::{challenge, MemoryOAuthRepository, ORIGIN, VERIFIER};
+        use common::models::OAuthAuthorizationRequest;
+        use common::testing::{challenge, MemoryOAuthRepository, ORIGIN, VERIFIER};
         use std::time::Duration;
 
         const REDIRECT: &str = "http://127.0.0.1:8123/callback";

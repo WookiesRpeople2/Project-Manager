@@ -3,7 +3,7 @@ use common::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    repositories::tasks::TaskRepository,
+    repositories::TaskRepository,
     services::tasks::Tasks,
     vocabulary::{MemberRole, TaskPriority},
 };

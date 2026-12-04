@@ -1,8 +1,6 @@
 use crate::{
     platform::email::{EmailClient, OutboundEmail},
-    repositories::notifications::{
-        EmailSprintReminder, EmailStalledTask, PgNotificationRepository,
-    },
+    repositories::{EmailSprintReminder, EmailStalledTask, PgNotificationRepository},
     services::template::{SprintEnding, StalledTaskEmail},
 };
 

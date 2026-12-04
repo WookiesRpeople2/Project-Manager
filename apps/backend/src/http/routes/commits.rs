@@ -12,9 +12,10 @@ use common::{
     error::AppError,
     events::ProjectEvent,
     models::{Commit, SyncCommitsResponse, TaskCommitCount},
-    platform::{github, local_git},
     vocabulary::RepoKind,
 };
+
+use crate::http::platform::{github, local_git};
 
 const COMMIT_SELECT: &str = "SELECT c.id, c.project_id, c.repo_id, c.sha, c.message, c.author,
          c.committed_at, c.source, c.html_url, r.name AS repo_name
