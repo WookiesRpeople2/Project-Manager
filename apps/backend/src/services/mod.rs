@@ -1,4 +1,5 @@
 pub mod notifications;
+pub mod oauth;
 pub mod tasks;
 pub mod template;
 

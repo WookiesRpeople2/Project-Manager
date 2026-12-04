@@ -2,7 +2,6 @@ use std::{net::SocketAddr, sync::Arc};
 
 use dashmap::DashMap;
 use sqlx::postgres::PgPoolOptions;
-use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
@@ -12,8 +11,11 @@ use project_manager::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    repositories::notifications::PgNotificationRepository,
-    services::notifications::{email::EmailChannel, settings::AlertSettings, worker},
+    repositories::{notifications::PgNotificationRepository, oauth::PgOAuthRepository},
+    services::{
+        notifications::{email::EmailChannel, settings::AlertSettings, worker},
+        oauth::OAuth,
+    },
 };
 
 #[tokio::main]
@@ -103,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         events,
         tasks,
+        oauth: OAuth::new(PgOAuthRepository::new(db.clone()), &origin),
         db,
         alert_settings: AlertSettings::new(notifications),
         jwt_secret,
@@ -120,10 +123,7 @@ async fn main() -> anyhow::Result<()> {
         store,
     };
 
-    let cors = CorsLayer::new()
-        .allow_origin(origin.parse::<axum::http::HeaderValue>()?)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let cors = router::cors(origin.parse()?);
 
     let app = router::app()
         .with_state(state)

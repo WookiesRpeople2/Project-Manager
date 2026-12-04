@@ -1,5 +1,6 @@
 pub mod auth;
 mod mcp;
+mod oauth;
 mod openapi;
 pub mod router;
 mod routes;
@@ -52,6 +53,8 @@ models!(
     DocumentAttachment,
     Feature,
     GithubStatus,
+    OAuthConsent,
+    OAuthRedirect,
     OkResponse,
     Project,
     ProjectBoard,

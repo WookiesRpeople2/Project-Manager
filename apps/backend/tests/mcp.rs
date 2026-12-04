@@ -1,54 +1,32 @@
-use std::sync::Arc;
+mod common;
 
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use project_manager::{
-    http::{auth, router, state::AppState},
-    platform::files::ObjectStore,
-    repositories::{notifications::PgNotificationRepository, tasks::PgTaskRepository},
-    services::{notifications::settings::AlertSettings, tasks::Tasks},
-};
+use project_manager::http::{auth, router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-fn offline_state() -> AppState {
-    let s3 = aws_sdk_s3::Config::builder()
-        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-        .region(aws_sdk_s3::config::Region::new("test"))
-        .build();
-    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
-    let events = project_manager::events::ProjectEvents::default();
-    AppState {
-        tasks: Tasks::new(PgTaskRepository::new(db.clone()), events.clone()),
-        events,
-        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
-        db,
-        jwt_secret: "test".into(),
-        frontend_origin: "http://localhost".into(),
-        github_client_id: None,
-        github_client_secret: None,
-        github_callback_url: String::new(),
-        github_token: None,
-        email: None,
-        discord: None,
-        discord_client_secret: None,
-        discord_callback_url: String::new(),
-        integrations_secrets: None,
-        oauth_states: Arc::default(),
-        store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
-    }
+enum Token {
+    OAuth,
+    Login,
 }
 
-async fn mcp(token: Option<&str>, body: Value) -> (StatusCode, Value) {
+async fn mcp(token: Option<Token>, body: Value) -> (StatusCode, Value) {
+    let oauth = common::oauth();
+    let token = match token {
+        Some(Token::OAuth) => Some(common::access_token(&oauth, Uuid::nil()).await),
+        Some(Token::Login) => Some(auth::create_token(Uuid::nil(), common::JWT_SECRET).unwrap()),
+        None => None,
+    };
     let mut request = Request::post("/api/mcp").header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
     let response = router::app()
-        .with_state(offline_state())
+        .with_state(common::offline_state(oauth))
         .oneshot(request.body(Body::from(body.to_string())).unwrap())
         .await
         .unwrap();
@@ -63,10 +41,6 @@ async fn mcp(token: Option<&str>, body: Value) -> (StatusCode, Value) {
     (status, json)
 }
 
-fn token() -> String {
-    auth::create_token(Uuid::nil(), "test").unwrap()
-}
-
 #[tokio::test]
 async fn mcp_requires_a_bearer_token() {
     let (status, body) = mcp(
@@ -79,11 +53,19 @@ async fn mcp_requires_a_bearer_token() {
 }
 
 #[tokio::test]
-async fn mcp_initialize_lists_tools_and_accepts_notifications() {
-    let auth = token();
+async fn mcp_rejects_login_tokens_because_they_are_not_issued_for_it() {
+    let (status, _) = mcp(
+        Some(Token::Login),
+        json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
 
+#[tokio::test]
+async fn mcp_initialize_lists_tools_and_accepts_notifications() {
     let (status, body) = mcp(
-        Some(&auth),
+        Some(Token::OAuth),
         json!({
             "jsonrpc": "2.0",
             "id": 1,
@@ -98,7 +80,7 @@ async fn mcp_initialize_lists_tools_and_accepts_notifications() {
     assert!(body["result"]["capabilities"]["tools"].is_object());
 
     let (status, body) = mcp(
-        Some(&auth),
+        Some(Token::OAuth),
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
     )
     .await;
@@ -126,7 +108,7 @@ async fn mcp_initialize_lists_tools_and_accepts_notifications() {
     );
 
     let (status, _) = mcp(
-        Some(&auth),
+        Some(Token::OAuth),
         json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
     )
     .await;
@@ -136,7 +118,7 @@ async fn mcp_initialize_lists_tools_and_accepts_notifications() {
 #[tokio::test]
 async fn mcp_rejects_unknown_tools_without_hitting_the_database() {
     let (status, body) = mcp(
-        Some(&token()),
+        Some(Token::OAuth),
         json!({
             "jsonrpc": "2.0",
             "id": 3,

@@ -1,8 +1,8 @@
 //! Model Context Protocol endpoint (Streamable HTTP, JSON responses only).
 //!
-//! MCP clients authenticate with the same bearer token as the REST API and get
-//! the same project-membership checks, because every tool calls the functions
-//! the REST handlers use.
+//! MCP clients authenticate with an OAuth access token issued for this endpoint
+//! (see `http::oauth`) and get the same project-membership checks as the REST API,
+//! because every tool calls the functions the REST handlers use.
 
 use axum::{
     body::Bytes,
@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::{
     error::AppError,
     http::auth::AuthUser,
+    http::oauth::McpUser,
     http::routes::{
         features::{insert_feature, project_features, CreateFeatureRequest},
         projects::{insert_column, insert_project, member_projects, project_columns},
@@ -43,7 +44,11 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-pub async fn handle(State(state): State<AppState>, user: AuthUser, body: Bytes) -> Response {
+pub async fn handle(
+    State(state): State<AppState>,
+    McpUser(user): McpUser,
+    body: Bytes,
+) -> Response {
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
         Err(error) => return rpc_error(Value::Null, PARSE_ERROR, error.to_string()),

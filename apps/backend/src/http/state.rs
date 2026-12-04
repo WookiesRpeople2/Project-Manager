@@ -10,7 +10,7 @@ use crate::{
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, secret_box::SecretBox,
     },
-    services::notifications::settings::AlertSettings,
+    services::{notifications::settings::AlertSettings, oauth::OAuth},
 };
 
 #[derive(Clone)]
@@ -40,6 +40,7 @@ pub struct AppState {
     pub store: ObjectStore,
     pub events: crate::events::ProjectEvents,
     pub tasks: crate::services::tasks::Tasks,
+    pub oauth: OAuth,
 }
 
 impl AppState {

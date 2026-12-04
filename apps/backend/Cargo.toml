@@ -26,6 +26,7 @@ dotenvy = "0.15"
 futures-util = "0.3"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
 regex = "1"
+url = "2"
 mime_guess = "2"
 dashmap = "6"
 aws-config = "1"

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 import { z } from 'zod'
 
@@ -14,8 +14,11 @@ const registerSchema = z.object({
   password: z.string().min(6, 'Use at least 6 characters'),
 })
 
+const route = getRouteApi('/_guest/register')
+
 export const RegisterPage = () => {
-  const startSession = useStartSession()
+  const { redirect } = route.useSearch()
+  const startSession = useStartSession(redirect)
   const register = $api.useMutation('post', '/api/auth/register')
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const form = useAppForm({
@@ -44,7 +47,7 @@ export const RegisterPage = () => {
         </p>
         <p className="my-4 text-muted-foreground">
           Already confirmed?{' '}
-          <Link to="/login" className="text-brand hover:underline">
+          <Link to="/login" search={{ redirect }} className="text-brand hover:underline">
             Sign in
           </Link>
         </p>
@@ -75,7 +78,7 @@ export const RegisterPage = () => {
           <form.SubmitButton pendingLabel="Creating…">Create account</form.SubmitButton>
           <p className="my-4 text-muted-foreground">
             Have an account?{' '}
-            <Link to="/login" className="text-brand hover:underline">
+            <Link to="/login" search={{ redirect }} className="text-brand hover:underline">
               Sign in
             </Link>
           </p>

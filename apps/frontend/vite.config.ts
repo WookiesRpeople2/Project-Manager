@@ -28,6 +28,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': `http://localhost:${BACKEND_PORT}`,
+      '/.well-known/oauth-': `http://localhost:${BACKEND_PORT}`,
       '/ws': { target: `ws://localhost:${BACKEND_PORT}`, ws: true },
     },
   },

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 import { z } from 'zod'
 
@@ -13,8 +13,11 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 })
 
+const route = getRouteApi('/_guest/login')
+
 export const LoginPage = () => {
-  const startSession = useStartSession()
+  const { redirect } = route.useSearch()
+  const startSession = useStartSession(redirect)
   const login = $api.useMutation('post', '/api/auth/login', { onSuccess: startSession })
   const resend = $api.useMutation('post', '/api/auth/resend-verification')
   const [email, setEmail] = useState('')
@@ -77,7 +80,7 @@ export const LoginPage = () => {
           )}
           <p className="my-4 text-muted-foreground">
             No account?{' '}
-            <Link to="/register" className="text-brand hover:underline">
+            <Link to="/register" search={{ redirect }} className="text-brand hover:underline">
               Create one
             </Link>
           </p>
