@@ -8,7 +8,8 @@ use crate::{
     http::Json,
     models::{
         AddMemberRequest, BoardColumn, CreateColumnRequest, CreateProjectRequest, Feature,
-        OkResponse, Project, ProjectBoard, ProjectMemberView, Task, UpdateProjectRequest,
+        OkResponse, Project, ProjectBoard, ProjectMemberView, Task, UpdateColumnRequest,
+        UpdateProjectRequest,
     },
     state::AppState,
     vocabulary::MemberRole,
@@ -234,6 +235,54 @@ pub async fn add_member(
     }))
 }
 
+fn validate_column_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    if !(1..=60).contains(&name.chars().count()) {
+        return Err(AppError::BadRequest(
+            "column name must be 1 to 60 characters".into(),
+        ));
+    }
+    Ok(name)
+}
+
+async fn lock_project_for_column_change(
+    db: &mut sqlx::PgConnection,
+    project_id: Uuid,
+) -> AppResult<()> {
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(project_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(())
+}
+
+async fn require_unique_column_name(
+    db: &mut sqlx::PgConnection,
+    project_id: Uuid,
+    column_id: Option<Uuid>,
+    name: &str,
+) -> AppResult<()> {
+    let existing_names = sqlx::query_scalar::<_, String>(
+        "SELECT name FROM board_columns
+         WHERE project_id = $1 AND ($2::uuid IS NULL OR id <> $2)",
+    )
+    .bind(project_id)
+    .bind(column_id)
+    .fetch_all(db)
+    .await?;
+    let name = name.to_lowercase();
+    if existing_names
+        .iter()
+        .any(|existing| existing.trim().to_lowercase() == name)
+    {
+        return Err(AppError::BadRequest(
+            "a column with this name already exists".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[utoipa::path(post, path = "/api/projects/{project_id}/columns", tag = "projects")]
 pub async fn create_column(
     State(state): State<AppState>,
@@ -242,22 +291,30 @@ pub async fn create_column(
     Json(body): Json<CreateColumnRequest>,
 ) -> AppResult<Json<BoardColumn>> {
     require_member(&state, project_id, user.id).await?;
-    let max: (Option<f64>,) =
-        sqlx::query_as("SELECT MAX(position) FROM board_columns WHERE project_id = $1")
-            .bind(project_id)
-            .fetch_one(&state.db)
-            .await?;
-    let position = max.0.unwrap_or(-1.0) + 1.0;
+    let name = validate_column_name(&body.name)?;
+    let mut tx = state.db.begin().await?;
+    lock_project_for_column_change(&mut tx, project_id).await?;
+    require_unique_column_name(&mut tx, project_id, None, name).await?;
+
+    let last_positions = sqlx::query_scalar(
+        "SELECT position FROM board_columns WHERE project_id = $1
+         ORDER BY position DESC, created_at DESC, id DESC LIMIT 2",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let position = position_before_last(&last_positions);
     let col = sqlx::query_as::<_, BoardColumn>(
         "INSERT INTO board_columns (project_id, name, position) VALUES ($1, $2, $3)
          RETURNING id, project_id, name, position, created_at",
     )
     .bind(project_id)
-    .bind(body.name.trim())
+    .bind(name)
     .bind(position)
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
 
+    tx.commit().await?;
     state.broadcast(
         project_id,
         ProjectEvent::ColumnCreated {
@@ -265,6 +322,70 @@ pub async fn create_column(
         },
     );
     Ok(Json(col))
+}
+
+fn position_before_last(last_positions: &[f64]) -> f64 {
+    match last_positions {
+        [last, previous, ..] => last.midpoint(*previous),
+        [last] => last - 1.0,
+        [] => 0.0,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn new_column_position_uses_the_end_of_the_workflow() {
+    assert_eq!(position_before_last(&[4.0, 3.0]), 3.5);
+    assert_eq!(position_before_last(&[4.0]), 3.0);
+    assert_eq!(position_before_last(&[]), 0.0);
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/projects/{project_id}/columns/{column_id}",
+    tag = "projects"
+)]
+pub async fn update_column(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((project_id, column_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<UpdateColumnRequest>,
+) -> AppResult<Json<BoardColumn>> {
+    require_member(&state, project_id, user.id).await?;
+    if body.name.is_none() && body.position.is_none() {
+        return Err(AppError::BadRequest("name or position required".into()));
+    }
+    if body.position.is_some_and(|position| !position.is_finite()) {
+        return Err(AppError::BadRequest("position must be finite".into()));
+    }
+    let name = body.name.as_deref().map(validate_column_name).transpose()?;
+
+    let mut tx = state.db.begin().await?;
+    lock_project_for_column_change(&mut tx, project_id).await?;
+    let column = sqlx::query_as::<_, BoardColumn>(
+        "UPDATE board_columns SET name = COALESCE($3, name), position = COALESCE($4, position)
+         WHERE id = $1 AND project_id = $2
+         RETURNING id, project_id, name, position, created_at",
+    )
+    .bind(column_id)
+    .bind(project_id)
+    .bind(name)
+    .bind(body.position)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if let Some(name) = name {
+        require_unique_column_name(&mut tx, project_id, Some(column_id), name).await?;
+    }
+
+    tx.commit().await?;
+    state.broadcast(
+        project_id,
+        ProjectEvent::ColumnUpdated {
+            column: column.clone(),
+        },
+    );
+    Ok(Json(column))
 }
 
 #[utoipa::path(
@@ -278,23 +399,73 @@ pub async fn delete_column(
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE column_id = $1")
-        .bind(column_id)
-        .fetch_one(&state.db)
-        .await?;
-    if count.0 > 0 {
+    let mut tx = state.db.begin().await?;
+    lock_project_for_column_change(&mut tx, project_id).await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM board_columns WHERE id = $1 AND project_id = $2 FOR UPDATE",
+    )
+    .bind(column_id)
+    .bind(project_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+
+    let task_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM tasks WHERE column_id = $1 AND project_id = $2",
+    )
+    .bind(column_id)
+    .bind(project_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if task_count > 0 {
         return Err(AppError::BadRequest(
             "move or delete tasks before removing column".into(),
         ));
     }
-    let res = sqlx::query("DELETE FROM board_columns WHERE id = $1 AND project_id = $2")
+
+    let column_count =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM board_columns WHERE project_id = $1")
+            .bind(project_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if column_count == 1 {
+        return Err(AppError::BadRequest(
+            "a board needs at least one column".into(),
+        ));
+    }
+
+    sqlx::query("DELETE FROM board_columns WHERE id = $1 AND project_id = $2")
         .bind(column_id)
         .bind(project_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
-    if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    tx.commit().await?;
     state.broadcast(project_id, ProjectEvent::ColumnDeleted { column_id });
     Ok(Json(OkResponse { ok: true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_name_is_trimmed() {
+        assert_eq!(
+            validate_column_name("  In progress\n").unwrap(),
+            "In progress"
+        );
+    }
+
+    #[test]
+    fn column_name_length_counts_characters() {
+        for name in ["".into(), " \t".into(), "é".repeat(61)] {
+            assert!(matches!(
+                validate_column_name(&name),
+                Err(AppError::BadRequest(_))
+            ));
+        }
+        for name in ["é".to_owned(), "é".repeat(60)] {
+            assert_eq!(validate_column_name(&name).unwrap(), name);
+        }
+    }
 }

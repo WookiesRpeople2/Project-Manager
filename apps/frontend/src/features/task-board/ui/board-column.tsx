@@ -36,15 +36,18 @@ export const BoardColumn = ({
     <section
       ref={setNodeRef}
       className={cn(
-        'flex max-h-[calc(100vh-10.5rem)] min-w-0 flex-1 flex-col rounded-md border border-border bg-card transition-colors duration-100',
+        'flex max-h-[calc(100vh-10.5rem)] min-w-[15rem] flex-[1_0_15rem] flex-col rounded-md border border-border bg-card transition-colors duration-100',
         (isOver || showDrop) && 'border-brand',
       )}
     >
-      <header className="flex items-center justify-between px-[0.9rem] pt-[0.85rem] pb-[0.3rem]">
-        <h2 className="text-[0.72rem] tracking-[0.1em] text-muted-foreground uppercase">
+      <header className="flex items-center justify-between gap-2 px-[0.9rem] pt-[0.85rem] pb-[0.3rem]">
+        <h2
+          title={column.name}
+          className="min-w-0 truncate text-[0.72rem] tracking-[0.1em] text-muted-foreground uppercase"
+        >
           {column.name}
         </h2>
-        <span className="min-w-[1.3rem] rounded-md bg-secondary px-[0.35rem] py-[0.08rem] text-center font-mono text-[0.72rem] font-bold text-muted-foreground">
+        <span className="min-w-[1.3rem] shrink-0 rounded-md bg-secondary px-[0.35rem] py-[0.08rem] text-center font-mono text-[0.72rem] font-bold text-muted-foreground">
           {tasks.length}
         </span>
       </header>

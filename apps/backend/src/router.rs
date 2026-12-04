@@ -54,7 +54,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::projects::add_member
         ))
         .routes(routes!(routes::projects::create_column))
-        .routes(routes!(routes::projects::delete_column))
+        .routes(routes!(
+            routes::projects::update_column,
+            routes::projects::delete_column
+        ))
         .routes(routes!(
             routes::features::list_features,
             routes::features::create_feature

@@ -1,6 +1,13 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import { removeTask, updateBoard, upsertTask } from '@/entities/task'
+import {
+  removeColumn,
+  removeTask,
+  updateBoard,
+  upsertColumn,
+  upsertFeature,
+  upsertTask,
+} from '@/entities/task'
 import { projectQueries, useProjectSocket, type ProjectEvent } from '@/shared/api'
 
 interface BoardContext {
@@ -14,11 +21,6 @@ type EventHandlers = {
   [Type in EventType]?: (event: EventOf<Type>, context: BoardContext) => void
 }
 
-const upsertById = <T extends { id: string }>(items: readonly T[], item: T): T[] =>
-  items.some(({ id }) => id === item.id)
-    ? items.map((current) => (current.id === item.id ? item : current))
-    : [...items, item]
-
 const storeTask = (
   { task }: EventOf<'task.created' | 'task.updated' | 'task.moved'>,
   { queryClient, projectId }: BoardContext,
@@ -27,11 +29,12 @@ const storeTask = (
 const storeFeature = (
   { feature }: EventOf<'feature.created' | 'feature.updated'>,
   { queryClient, projectId }: BoardContext,
-) =>
-  updateBoard(queryClient, projectId, (board) => ({
-    ...board,
-    features: upsertById(board.features, feature),
-  }))
+) => upsertFeature(queryClient, projectId, feature)
+
+const storeColumn = (
+  { column }: EventOf<'column.created' | 'column.updated'>,
+  { queryClient, projectId }: BoardContext,
+) => upsertColumn(queryClient, projectId, column)
 
 const refreshCommitCounts = (_event: ProjectEvent, { queryClient, projectId }: BoardContext) =>
   void queryClient.invalidateQueries(projectQueries.commitCounts(projectId))
@@ -53,16 +56,10 @@ const HANDLERS: EventHandlers = {
         feature_ids: task.feature_ids.filter((id) => id !== feature_id),
       })),
     })),
-  'column.created': ({ column }, { queryClient, projectId }) =>
-    updateBoard(queryClient, projectId, (board) => ({
-      ...board,
-      columns: upsertById(board.columns, column),
-    })),
+  'column.created': storeColumn,
+  'column.updated': storeColumn,
   'column.deleted': ({ column_id }, { queryClient, projectId }) =>
-    updateBoard(queryClient, projectId, (board) => ({
-      ...board,
-      columns: board.columns.filter(({ id }) => id !== column_id),
-    })),
+    removeColumn(queryClient, projectId, column_id),
   'commit.linked': refreshCommitCounts,
   'commits.synced': refreshCommitCounts,
 }

@@ -1,6 +1,13 @@
 export { useDeleteTask } from './api/use-delete-task'
 export { useUpdateTask } from './api/use-update-task'
-export { removeTask, updateBoard, upsertTask } from './model/board-cache'
+export {
+  removeColumn,
+  removeTask,
+  updateBoard,
+  upsertColumn,
+  upsertFeature,
+  upsertTask,
+} from './model/board-cache'
 export {
   emptyTaskForm,
   isEmptySpec,

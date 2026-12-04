@@ -189,7 +189,7 @@ export const TaskBoard = ({
       onDragCancel={cancelDrag}
       onDragEnd={endDrag}
     >
-      <div className="scrollbar-none flex min-h-0 w-full flex-1 items-stretch gap-[0.9rem] overflow-x-auto px-6 pt-4 pb-7">
+      <div className="flex min-h-0 w-full flex-1 [scrollbar-width:thin] items-stretch gap-[0.9rem] overflow-x-auto px-6 pt-4 pb-7">
         {columns.map((column) => (
           <BoardColumn
             key={column.id}

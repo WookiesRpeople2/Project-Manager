@@ -15,6 +15,7 @@ export const Route = createFileRoute('/_authed/projects/$projectId/settings')({
     Promise.all([
       queryClient.ensureQueryData(accountQueries.github()),
       queryClient.ensureQueryData(sprintQueries.automation(projectId)),
+      queryClient.ensureQueryData(projectQueries.board(projectId)),
       queryClient.ensureQueryData(projectQueries.members(projectId)),
       queryClient.ensureQueryData(projectQueries.repos(projectId)),
     ]),

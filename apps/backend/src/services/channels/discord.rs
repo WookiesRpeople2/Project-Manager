@@ -150,7 +150,13 @@ impl DiscordChannel {
              WHERE p.stalled_task_days > 0
                AND i.discord_enabled
                AND t.assignee_id IS NOT NULL
-               AND LOWER(c.name) <> 'done'
+               AND c.id <> (
+                   SELECT last_column.id
+                   FROM board_columns last_column
+                   WHERE last_column.project_id = p.id
+                   ORDER BY last_column.position DESC, last_column.created_at DESC, last_column.id DESC
+                   LIMIT 1
+               )
                AND t.column_entered_at <= NOW() - make_interval(days => p.stalled_task_days)",
         )
         .fetch_all(db)
