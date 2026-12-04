@@ -1,12 +1,15 @@
 use axum::{
     extract::DefaultBodyLimit,
+    http::{header::WWW_AUTHENTICATE, HeaderName, HeaderValue},
     routing::{get, post},
     Router,
 };
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use utoipa::{openapi::OpenApi as OpenApiDocument, OpenApi as _};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
+    http::oauth,
     http::openapi::{finalize, ApiDoc},
     http::routes,
     http::state::AppState,
@@ -29,6 +32,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::auth::verify_email))
         .routes(routes!(routes::auth::resend_verification))
         .routes(routes!(routes::auth::current_user))
+        .routes(routes!(
+            routes::oauth::review_authorization,
+            routes::oauth::decide_authorization
+        ))
         .routes(routes!(
             routes::github_oauth::github_status,
             routes::github_oauth::github_start,
@@ -164,6 +171,22 @@ pub fn app() -> Router<AppState> {
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/mcp", post(super::mcp::handle))
         .route("/ws/projects/{project_id}", get(ws::ws_handler))
+        .merge(oauth::routes())
+}
+
+/// The web app may call every route; MCP clients may call the OAuth and MCP routes from any origin.
+pub fn cors(frontend_origin: HeaderValue) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin, parts| {
+            origin == frontend_origin || oauth::is_agent_path(parts.uri.path())
+        }))
+        .allow_methods(Any)
+        .allow_headers(Any)
+        .expose_headers([
+            WWW_AUTHENTICATE,
+            HeaderName::from_static("mcp-session-id"),
+            HeaderName::from_static("mcp-protocol-version"),
+        ])
 }
 
 pub fn contract() -> OpenApiDocument {

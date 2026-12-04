@@ -31,6 +31,10 @@ fn offline_state() -> AppState {
             Default::default(),
         ),
         alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
+        oauth: project_manager::services::oauth::OAuth::new(
+            project_manager::repositories::oauth::PgOAuthRepository::new(db.clone()),
+            "http://localhost",
+        ),
         db,
         jwt_secret: "test".into(),
         frontend_origin: "http://localhost".into(),

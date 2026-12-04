@@ -9,6 +9,7 @@ pub mod github_oauth;
 pub mod integrations;
 pub mod mockups;
 pub mod notifications;
+pub mod oauth;
 pub mod projects;
 pub mod repos;
 pub mod roadmap;
