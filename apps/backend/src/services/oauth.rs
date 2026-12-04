@@ -19,7 +19,7 @@ use crate::{
     error::{AppError, AppResult},
     models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
     repositories::oauth::{
-        AuthorizationCode, CodeClaim, Grant, OAuthClient, OAuthRepository, Staleness,
+        AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
     services::notifications::hash_token,
 };
@@ -396,13 +396,15 @@ impl OAuth {
     }
 
     /// Deletes expired grants and codes, and clients that never completed an authorization.
-    /// Used codes are kept while their grant lives so a replayed code can still revoke it.
+    /// Used codes are kept while their grant lives so a replayed code can still revoke it, and
+    /// expired codes get one code lifetime of grace so a redemption in flight is not cut off.
     pub async fn sweep(&self) -> AppResult<()> {
         let now = (self.clock)();
         self.repository
-            .delete_stale(Staleness {
-                now,
-                abandoned_before: now - UNAUTHORIZED_CLIENT_TTL,
+            .delete_stale(CleanupCutoffs {
+                grants_expired_before: now,
+                codes_expired_before: now - CODE_TTL,
+                clients_registered_before: now - UNAUTHORIZED_CLIENT_TTL,
             })
             .await
     }
@@ -478,12 +480,12 @@ impl OAuth {
             return Err(OAuthError::invalid_grant("PKCE verification failed"));
         }
         let (grant, response) = self.new_tokens(grant_id, client, stored.user_id, &stored.scope);
-        let stored = self
+        let inserted = self
             .repository
             .insert_grant(&grant, &code_hash)
             .await
             .map_err(OAuthError::server_error)?;
-        if !stored {
+        if !inserted {
             return Err(OAuthError::invalid_grant(REVOKED_CODE));
         }
         Ok(response)

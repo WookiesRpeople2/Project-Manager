@@ -5,16 +5,12 @@ use std::sync::{
     Arc,
 };
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{Duration, Utc};
 use common::{
     challenge, oauth, MemoryOAuthRepository, CALLBACK as CLAUDE_CALLBACK, ORIGIN, VERIFIER,
 };
 use project_manager::{
-    error::AppResult,
-    models::{ConnectedApp, OAuthAuthorizationRequest},
-    repositories::oauth::{
-        AuthorizationCode, CodeClaim, Grant, OAuthClient, OAuthRepository, Staleness,
-    },
+    models::OAuthAuthorizationRequest,
     services::oauth::{
         ClientRegistration, OAuth, OAuthError, OAuthErrorCode, RevocationRequest, TokenRequest,
     },
@@ -190,65 +186,9 @@ async fn reusing_an_authorization_code_revokes_the_tokens_it_issued() {
     assert_eq!(again, invalid_grant("unknown or already used code"));
 }
 
-/// Delivers a replay of the code while the first redemption is between claiming the code
-/// and storing its grant.
-#[derive(Clone, Default)]
-struct ReplayBeforeGrant(MemoryOAuthRepository);
-
-#[async_trait::async_trait]
-impl OAuthRepository for ReplayBeforeGrant {
-    async fn insert_client(&self, client: &OAuthClient) -> AppResult<()> {
-        self.0.insert_client(client).await
-    }
-    async fn client(&self, id: &str) -> AppResult<Option<OAuthClient>> {
-        self.0.client(id).await
-    }
-    async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()> {
-        self.0.insert_code(code).await
-    }
-    async fn claim_code(&self, code_hash: &str, grant_id: Uuid) -> AppResult<CodeClaim> {
-        self.0.claim_code(code_hash, grant_id).await
-    }
-    async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool> {
-        self.0.revoke_code(code_hash).await?;
-        self.0.insert_grant(grant, code_hash).await
-    }
-    async fn grant_by_access_token(&self, hash: &str) -> AppResult<Option<Grant>> {
-        self.0.grant_by_access_token(hash).await
-    }
-    async fn grant_by_refresh_token(&self, hash: &str) -> AppResult<Option<Grant>> {
-        self.0.grant_by_refresh_token(hash).await
-    }
-    async fn rotate_grant(&self, previous: &str, grant: &Grant) -> AppResult<bool> {
-        self.0.rotate_grant(previous, grant).await
-    }
-    async fn delete_grant_by_previous_refresh_token(&self, hash: &str) -> AppResult<bool> {
-        self.0.delete_grant_by_previous_refresh_token(hash).await
-    }
-    async fn revoke_code(&self, code_hash: &str) -> AppResult<bool> {
-        self.0.revoke_code(code_hash).await
-    }
-    async fn delete_client_grant_by_token(&self, client_id: &str, hash: &str) -> AppResult<bool> {
-        self.0.delete_client_grant_by_token(client_id, hash).await
-    }
-    async fn connected_apps(
-        &self,
-        user_id: Uuid,
-        now: DateTime<Utc>,
-    ) -> AppResult<Vec<ConnectedApp>> {
-        self.0.connected_apps(user_id, now).await
-    }
-    async fn delete_user_grant(&self, user_id: Uuid, id: Uuid) -> AppResult<bool> {
-        self.0.delete_user_grant(user_id, id).await
-    }
-    async fn delete_stale(&self, staleness: Staleness) -> AppResult<()> {
-        self.0.delete_stale(staleness).await
-    }
-}
-
 #[tokio::test]
 async fn a_replay_during_the_first_redemption_stops_its_grant_from_being_stored() {
-    let oauth = OAuth::new(ReplayBeforeGrant::default(), ORIGIN);
+    let oauth = OAuth::new(MemoryOAuthRepository::replaying_before_grant(), ORIGIN);
     let user = Uuid::new_v4();
     let (client_id, code) = approved_code(&oauth, user).await;
 

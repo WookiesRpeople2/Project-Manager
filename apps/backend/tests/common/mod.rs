@@ -13,7 +13,9 @@ use project_manager::{
     platform::files::ObjectStore,
     repositories::{
         notifications::PgNotificationRepository,
-        oauth::{AuthorizationCode, CodeClaim, Grant, OAuthClient, OAuthRepository, Staleness},
+        oauth::{
+            AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
+        },
     },
     services::{notifications::settings::AlertSettings, oauth::OAuth},
 };
@@ -31,6 +33,8 @@ struct Tables {
     /// Used codes and the grant each one issued.
     used_codes: HashMap<String, Uuid>,
     revoked_codes: HashSet<String>,
+    /// Simulates a replay of the code landing between claiming it and storing its grant.
+    replay_before_grant: bool,
 }
 
 /// In-memory stand-in for the Postgres OAuth tables.
@@ -77,7 +81,14 @@ impl OAuthRepository for MemoryOAuthRepository {
 
     async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool> {
         let mut tables = self.0.lock().unwrap();
-        if tables.revoked_codes.contains(code_hash) {
+        if tables.replay_before_grant {
+            tables.revoked_codes.insert(code_hash.into());
+            let issued = tables.used_codes.get(code_hash).copied();
+            tables.grants.retain(|stored| Some(stored.id) != issued);
+        }
+        let live = tables.codes.iter().any(|code| code.code_hash == code_hash)
+            && !tables.revoked_codes.contains(code_hash);
+        if !live {
             return Ok(false);
         }
         tables.authorized_clients.insert(grant.client_id.clone());
@@ -129,6 +140,9 @@ impl OAuthRepository for MemoryOAuthRepository {
     async fn revoke_code(&self, code_hash: &str) -> AppResult<bool> {
         let issued = {
             let mut tables = self.0.lock().unwrap();
+            if !tables.codes.iter().any(|code| code.code_hash == code_hash) {
+                return Ok(false);
+            }
             tables.revoked_codes.insert(code_hash.into());
             tables.used_codes.get(code_hash).copied()
         };
@@ -177,16 +191,16 @@ impl OAuthRepository for MemoryOAuthRepository {
         Ok(self.remove_grants(|grant| grant.id == id && grant.user_id == user_id))
     }
 
-    async fn delete_stale(&self, staleness: Staleness) -> AppResult<()> {
+    async fn delete_stale(&self, cutoffs: CleanupCutoffs) -> AppResult<()> {
         let mut guard = self.0.lock().unwrap();
         let tables = &mut *guard;
         tables
             .grants
-            .retain(|grant| grant.refresh_expires_at > staleness.now);
+            .retain(|grant| grant.refresh_expires_at > cutoffs.grants_expired_before);
         let live: HashSet<Uuid> = tables.grants.iter().map(|grant| grant.id).collect();
         let used_codes = &mut tables.used_codes;
         tables.codes.retain(|code| {
-            code.expires_at > staleness.now
+            code.expires_at > cutoffs.codes_expired_before
                 || used_codes
                     .get(&code.code_hash)
                     .is_some_and(|grant| live.contains(grant))
@@ -197,9 +211,12 @@ impl OAuthRepository for MemoryOAuthRepository {
             .map(|code| code.code_hash.clone())
             .collect();
         used_codes.retain(|code_hash, _| kept.contains(code_hash));
+        tables
+            .revoked_codes
+            .retain(|code_hash| kept.contains(code_hash));
         let authorized = &tables.authorized_clients;
         tables.clients.retain(|client| {
-            authorized.contains(&client.id) || client.created_at > staleness.abandoned_before
+            authorized.contains(&client.id) || client.created_at > cutoffs.clients_registered_before
         });
         let clients: HashSet<String> = tables
             .clients
@@ -222,6 +239,15 @@ impl MemoryOAuthRepository {
         let before = tables.grants.len();
         tables.grants.retain(|grant| !matches(grant));
         tables.grants.len() < before
+    }
+}
+
+impl MemoryOAuthRepository {
+    /// A repository where every code is replayed while its first redemption is in flight.
+    pub fn replaying_before_grant() -> Self {
+        let repository = Self::default();
+        repository.0.lock().unwrap().replay_before_grant = true;
+        repository
     }
 }
 

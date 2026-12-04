@@ -58,10 +58,13 @@ pub enum CodeClaim {
 
 /// What `delete_stale` removes.
 #[derive(Debug, Clone, Copy)]
-pub struct Staleness {
-    pub now: DateTime<Utc>,
+pub struct CleanupCutoffs {
+    /// Grants whose refresh token expired before this are removed.
+    pub grants_expired_before: DateTime<Utc>,
+    /// Codes that expired before this are removed once no grant issued from them is left.
+    pub codes_expired_before: DateTime<Utc>,
     /// Clients registered before this that never completed a flow are removed.
-    pub abandoned_before: DateTime<Utc>,
+    pub clients_registered_before: DateTime<Utc>,
 }
 
 #[async_trait::async_trait]
@@ -104,7 +107,7 @@ pub trait OAuthRepository: Send + Sync {
     ) -> AppResult<Vec<ConnectedApp>>;
     async fn delete_user_grant(&self, user_id: Uuid, id: Uuid) -> AppResult<bool>;
     /// Deletes expired grants, expired codes whose grant is gone, and abandoned clients.
-    async fn delete_stale(&self, staleness: Staleness) -> AppResult<()>;
+    async fn delete_stale(&self, cutoffs: CleanupCutoffs) -> AppResult<()>;
 }
 
 #[derive(Clone)]
@@ -453,10 +456,10 @@ impl OAuthRepository for PgOAuthRepository {
         Ok(result.rows_affected() > 0)
     }
 
-    async fn delete_stale(&self, staleness: Staleness) -> AppResult<()> {
+    async fn delete_stale(&self, cutoffs: CleanupCutoffs) -> AppResult<()> {
         let mut transaction = self.db.begin().await?;
         sqlx::query("DELETE FROM oauth_grants WHERE refresh_expires_at <= $1")
-            .bind(staleness.now)
+            .bind(cutoffs.grants_expired_before)
             .execute(&mut *transaction)
             .await?;
         sqlx::query(
@@ -464,11 +467,11 @@ impl OAuthRepository for PgOAuthRepository {
              WHERE c.expires_at <= $1
                AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = c.grant_id)",
         )
-        .bind(staleness.now)
+        .bind(cutoffs.codes_expired_before)
         .execute(&mut *transaction)
         .await?;
         sqlx::query("DELETE FROM oauth_clients WHERE authorized_at IS NULL AND created_at <= $1")
-            .bind(staleness.abandoned_before)
+            .bind(cutoffs.clients_registered_before)
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
