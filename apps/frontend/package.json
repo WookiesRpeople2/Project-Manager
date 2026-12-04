@@ -39,7 +39,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@oxlint/plugins": "^1.95.0",
+    "@oxlint/plugins": "^1.96.0",
     "@project-manager/openapi-codegen": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query-devtools": "^5",
