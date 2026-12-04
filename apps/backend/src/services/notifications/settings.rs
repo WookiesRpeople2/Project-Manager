@@ -4,9 +4,15 @@ use uuid::Uuid;
 use crate::{
     error::{AppError, AppResult},
     models::StalledTaskAlerts,
-    repositories::http::alert_settings::AlertSettingsRepository,
     vocabulary::MemberRole,
 };
+
+#[async_trait::async_trait]
+pub trait AlertSettingsRepository: Send + Sync {
+    async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>>;
+    async fn stalled_task_days(&self, project_id: Uuid) -> AppResult<i32>;
+    async fn set_stalled_task_days(&self, project_id: Uuid, days: i32) -> AppResult<()>;
+}
 
 #[derive(Clone)]
 pub struct AlertSettings {

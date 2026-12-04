@@ -1,28 +1,7 @@
-use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[derive(Debug, sqlx::FromRow)]
-pub struct SprintEndingEvent {
-    pub sprint_id: Uuid,
-    pub sprint_name: String,
-    pub ends_on: NaiveDate,
-    pub project_id: Uuid,
-    pub project_name: String,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-pub struct StalledTaskEvent {
-    pub task_id: Uuid,
-    pub task_number: i32,
-    pub title: String,
-    pub column_name: String,
-    pub column_entered_at: DateTime<Utc>,
-    pub project_id: Uuid,
-    pub project_name: String,
-    pub stalled_task_days: i32,
-    pub assignee_name: String,
-}
+use crate::models::{SprintEndingEvent, StalledTaskEvent};
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct EmailSprintReminder {
@@ -44,7 +23,7 @@ pub struct EmailStalledTask {
 
 #[derive(Clone)]
 pub struct PgNotificationRepository {
-    pub(in crate::repositories) db: PgPool,
+    db: PgPool,
 }
 
 impl PgNotificationRepository {

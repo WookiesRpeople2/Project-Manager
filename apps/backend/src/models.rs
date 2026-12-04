@@ -647,3 +647,25 @@ pub struct ConnectedApp {
     #[schema(required = true)]
     pub last_refreshed_at: Option<DateTime<Utc>>,
 }
+
+#[derive(Debug, FromRow)]
+pub struct SprintEndingEvent {
+    pub sprint_id: Uuid,
+    pub sprint_name: String,
+    pub ends_on: NaiveDate,
+    pub project_id: Uuid,
+    pub project_name: String,
+}
+
+#[derive(Debug, FromRow)]
+pub struct StalledTaskEvent {
+    pub task_id: Uuid,
+    pub task_number: i32,
+    pub title: String,
+    pub column_name: String,
+    pub column_entered_at: DateTime<Utc>,
+    pub project_id: Uuid,
+    pub project_name: String,
+    pub stalled_task_days: i32,
+    pub assignee_name: String,
+}

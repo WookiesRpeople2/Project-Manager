@@ -1,48 +1,48 @@
-use std::future::Future;
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    repositories::notifications::{PgNotificationRepository, SprintEndingEvent, StalledTaskEvent},
+    models::{SprintEndingEvent, StalledTaskEvent},
+    services::notifications::discord::{
+        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
+    },
     vocabulary::DiscordTargetKind,
 };
 
-#[derive(Debug, sqlx::FromRow)]
-pub struct DiscordSprintReminder {
+#[derive(Clone)]
+pub struct PgDiscordNotificationRepository {
+    db: PgPool,
+}
+
+impl PgDiscordNotificationRepository {
+    pub fn new(db: PgPool) -> Self {
+        Self { db }
+    }
+}
+
+#[derive(FromRow)]
+struct SprintReminderRow {
     #[sqlx(flatten)]
-    pub event: SprintEndingEvent,
-    pub destination_id: Uuid,
-    pub target_kind: DiscordTargetKind,
-    pub channel_id: Option<String>,
-    pub user_id: Option<String>,
+    event: SprintEndingEvent,
+    destination_id: Uuid,
+    target_kind: DiscordTargetKind,
+    channel_id: Option<String>,
+    user_id: Option<String>,
 }
 
-#[derive(Debug, sqlx::FromRow)]
-pub struct DiscordStalledTask {
+#[derive(FromRow)]
+struct StalledTaskRow {
     #[sqlx(flatten)]
-    pub event: StalledTaskEvent,
-    pub destination_id: Uuid,
-    pub target_kind: DiscordTargetKind,
-    pub channel_id: Option<String>,
-    pub user_id: Option<String>,
+    event: StalledTaskEvent,
+    destination_id: Uuid,
+    target_kind: DiscordTargetKind,
+    channel_id: Option<String>,
+    user_id: Option<String>,
 }
 
-pub trait DiscordNotificationRepository: Sync {
-    fn discord_sprint_reminders(
-        &self,
-    ) -> impl Future<Output = anyhow::Result<Vec<DiscordSprintReminder>>> + Send;
-    fn discord_stalled_tasks(
-        &self,
-    ) -> impl Future<Output = anyhow::Result<Vec<DiscordStalledTask>>> + Send;
-    fn claim(
-        &self,
-        kind: &str,
-        dedupe_key: &str,
-    ) -> impl Future<Output = anyhow::Result<bool>> + Send;
-}
-
-impl DiscordNotificationRepository for PgNotificationRepository {
+impl DiscordNotificationRepository for PgDiscordNotificationRepository {
     async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>> {
-        let rows = sqlx::query_as(
+        let rows: Vec<SprintReminderRow> = sqlx::query_as(
             "SELECT s.id AS sprint_id, s.name AS sprint_name, s.ends_on, p.id AS project_id,
                     p.name AS project_name, d.id AS destination_id, d.kind AS target_kind,
                     d.channel_id, d.user_id
@@ -57,10 +57,20 @@ impl DiscordNotificationRepository for PgNotificationRepository {
         )
         .fetch_all(&self.db)
         .await?;
-        Ok(rows)
+        Ok(rows
+            .into_iter()
+            .map(|row| DiscordSprintReminder {
+                event: row.event,
+                destination_id: row.destination_id,
+                target_kind: row.target_kind,
+                channel_id: row.channel_id,
+                user_id: row.user_id,
+            })
+            .collect())
     }
+
     async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>> {
-        let rows = sqlx::query_as(
+        let rows: Vec<StalledTaskRow> = sqlx::query_as(
             "SELECT t.id AS task_id, t.task_number, t.title, c.name AS column_name,
                     t.column_entered_at, p.id AS project_id, p.name AS project_name,
                     p.stalled_task_days, a.name AS assignee_name,
@@ -83,10 +93,30 @@ impl DiscordNotificationRepository for PgNotificationRepository {
                )
                AND t.column_entered_at <= NOW() - make_interval(days => p.stalled_task_days)",
         )
-        .fetch_all(&self.db).await?;
-        Ok(rows)
+        .fetch_all(&self.db)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| DiscordStalledTask {
+                event: row.event,
+                destination_id: row.destination_id,
+                target_kind: row.target_kind,
+                channel_id: row.channel_id,
+                user_id: row.user_id,
+            })
+            .collect())
     }
+
     async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool> {
-        self.claim(kind, dedupe_key).await
+        let inserted = sqlx::query(
+            "INSERT INTO email_dispatches (kind, dedupe_key) VALUES ($1, $2)
+             ON CONFLICT (dedupe_key) DO NOTHING",
+        )
+        .bind(kind)
+        .bind(dedupe_key)
+        .execute(&self.db)
+        .await?
+        .rows_affected();
+        Ok(inserted > 0)
     }
 }

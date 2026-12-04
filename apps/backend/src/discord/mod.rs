@@ -1,4 +1,5 @@
 mod interactions;
+pub mod repositories;
 pub use interactions::{register_commands, router};
 
 use crate::{

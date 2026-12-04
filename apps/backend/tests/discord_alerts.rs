@@ -8,13 +8,11 @@ use std::{
 
 use chrono::NaiveDate;
 use project_manager::{
-    repositories::{
-        discord::notifications::{
-            DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
-        },
-        notifications::SprintEndingEvent,
+    models::SprintEndingEvent,
+    services::notifications::discord::{
+        dispatch_sprint_reminders, DiscordDelivery, DiscordNotificationRepository,
+        DiscordSprintReminder, DiscordStalledTask,
     },
-    services::notifications::discord::{dispatch_sprint_reminders, DiscordDelivery},
     vocabulary::DiscordTargetKind,
 };
 use uuid::Uuid;

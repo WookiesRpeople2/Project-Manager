@@ -25,7 +25,7 @@ const RULES: &[(&str, &[&str])] = &[
         "services",
         &["http", "discord", "axum", "tower_http", "sqlx"],
     ),
-    ("discord", &["http", "repositories", "sqlx"]),
+    ("discord", &["http", "repositories"]),
     ("http", &["discord"]),
 ];
 

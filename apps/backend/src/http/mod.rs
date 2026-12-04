@@ -2,6 +2,7 @@ pub mod auth;
 mod mcp;
 mod oauth;
 mod openapi;
+pub mod repositories;
 pub mod router;
 mod routes;
 pub mod state;

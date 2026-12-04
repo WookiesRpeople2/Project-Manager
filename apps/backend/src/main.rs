@@ -5,13 +5,17 @@ use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
-    discord::{self, DiscordChannel},
-    http::{router, state::AppState},
+    discord::{self, repositories::notifications::PgDiscordNotificationRepository, DiscordChannel},
+    http::{
+        repositories::{alert_settings::PgAlertSettingsRepository, oauth::PgOAuthRepository},
+        router,
+        state::AppState,
+    },
     platform::{
         discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
         secret_box::SecretBox,
     },
-    repositories::{http::oauth::PgOAuthRepository, notifications::PgNotificationRepository},
+    repositories::notifications::PgNotificationRepository,
     services::{
         notifications::{email::EmailChannel, settings::AlertSettings, worker},
         oauth::OAuth,
@@ -84,10 +88,11 @@ async fn main() -> anyhow::Result<()> {
 
     let notifications = PgNotificationRepository::new(db.clone());
     worker::spawn(
-        notifications.clone(),
+        notifications,
         email
             .clone()
             .map(|client| EmailChannel::new(client, origin.clone())),
+        PgDiscordNotificationRepository::new(db.clone()),
         discord
             .clone()
             .zip(integrations_secrets.clone())
@@ -104,12 +109,13 @@ async fn main() -> anyhow::Result<()> {
     oauth.clone().spawn_cleanup();
     let discord_routes = discord::router(tasks.clone(), discord.clone());
     discord::register_commands(discord.as_ref());
+    let alert_settings = AlertSettings::new(PgAlertSettingsRepository::new(db.clone()));
     let state = AppState {
         events,
         tasks,
         oauth: oauth.clone(),
         db,
-        alert_settings: AlertSettings::new(notifications),
+        alert_settings,
         jwt_secret,
         frontend_origin: origin.clone(),
         github_client_id,

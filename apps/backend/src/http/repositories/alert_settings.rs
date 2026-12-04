@@ -1,20 +1,26 @@
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    error::AppResult, repositories::notifications::PgNotificationRepository, vocabulary::MemberRole,
+    error::AppResult, repositories::membership::member_role,
+    services::notifications::settings::AlertSettingsRepository, vocabulary::MemberRole,
 };
 
-#[async_trait::async_trait]
-pub trait AlertSettingsRepository: Send + Sync {
-    async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>>;
-    async fn stalled_task_days(&self, project_id: Uuid) -> AppResult<i32>;
-    async fn set_stalled_task_days(&self, project_id: Uuid, days: i32) -> AppResult<()>;
+#[derive(Clone)]
+pub struct PgAlertSettingsRepository {
+    db: PgPool,
+}
+
+impl PgAlertSettingsRepository {
+    pub fn new(db: PgPool) -> Self {
+        Self { db }
+    }
 }
 
 #[async_trait::async_trait]
-impl AlertSettingsRepository for PgNotificationRepository {
+impl AlertSettingsRepository for PgAlertSettingsRepository {
     async fn member_role(&self, project_id: Uuid, user_id: Uuid) -> AppResult<Option<MemberRole>> {
-        Ok(crate::repositories::membership::member_role(&self.db, project_id, user_id).await?)
+        Ok(member_role(&self.db, project_id, user_id).await?)
     }
 
     async fn stalled_task_days(&self, project_id: Uuid) -> AppResult<i32> {

@@ -7,6 +7,7 @@
 //! database leak does not leak usable credentials, and deleting a grant revokes it.
 
 mod client_metadata;
+pub mod repository;
 
 use self::client_metadata::MetadataClients;
 use std::{ops::RangeInclusive, sync::Arc, time::Duration as Interval};
@@ -21,10 +22,10 @@ use uuid::Uuid;
 use crate::{
     error::{AppError, AppResult},
     models::{ConnectedApp, OAuthAuthorizationRequest, OAuthConsent},
-    repositories::http::oauth::{
+    services::notifications::hash_token,
+    services::oauth::repository::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
-    services::notifications::hash_token,
 };
 
 pub const MCP_PATH: &str = "/api/mcp";

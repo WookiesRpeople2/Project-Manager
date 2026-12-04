@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::repositories::notifications::PgNotificationRepository;
 
 use super::{
-    discord::{self, DiscordDelivery},
+    discord::{self, DiscordDelivery, DiscordNotificationRepository},
     email::EmailChannel,
 };
 
@@ -12,6 +12,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
 pub fn spawn(
     repository: PgNotificationRepository,
     email: Option<EmailChannel>,
+    discord_repository: impl DiscordNotificationRepository + Send + 'static,
     discord: Option<impl DiscordDelivery + Send + 'static>,
     frontend_origin: String,
 ) {
@@ -29,13 +30,18 @@ pub fn spawn(
                 }
             }
             if let Some(discord) = &discord {
-                if let Err(error) =
-                    discord::dispatch_sprint_reminders(&repository, discord, &frontend_origin).await
+                if let Err(error) = discord::dispatch_sprint_reminders(
+                    &discord_repository,
+                    discord,
+                    &frontend_origin,
+                )
+                .await
                 {
                     tracing::error!("discord sprint reminders failed: {error:#}");
                 }
                 if let Err(error) =
-                    discord::dispatch_stalled_tasks(&repository, discord, &frontend_origin).await
+                    discord::dispatch_stalled_tasks(&discord_repository, discord, &frontend_origin)
+                        .await
                 {
                     tracing::error!("discord stalled task alerts failed: {error:#}");
                 }

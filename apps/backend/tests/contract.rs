@@ -5,10 +5,12 @@ use axum::{
     http::{header, Request, StatusCode},
 };
 use project_manager::{
-    http::{auth, router, state::AppState, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB},
+    http::{
+        auth, repositories::alert_settings::PgAlertSettingsRepository, router, state::AppState,
+        MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
+    },
     models::UpdateTaskRequest,
     platform::files::ObjectStore,
-    repositories::notifications::PgNotificationRepository,
     services::notifications::settings::AlertSettings,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
@@ -30,9 +32,9 @@ fn offline_state() -> AppState {
             project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
             Default::default(),
         ),
-        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
+        alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
         oauth: project_manager::services::oauth::OAuth::new(
-            project_manager::repositories::http::oauth::PgOAuthRepository::new(db.clone()),
+            project_manager::http::repositories::oauth::PgOAuthRepository::new(db.clone()),
             "http://localhost",
         ),
         db,
@@ -265,7 +267,7 @@ struct AlertSettingsFixture {
 }
 
 #[async_trait::async_trait]
-impl project_manager::repositories::http::alert_settings::AlertSettingsRepository
+impl project_manager::services::notifications::settings::AlertSettingsRepository
     for AlertSettingsFixture
 {
     async fn member_role(

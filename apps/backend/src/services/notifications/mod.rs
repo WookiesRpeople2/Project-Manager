@@ -7,8 +7,8 @@ use chrono::{Duration, Utc};
 
 use crate::{
     error::AppResult,
+    models::StalledTaskEvent,
     platform::email::{EmailClient, OutboundEmail},
-    repositories::notifications::StalledTaskEvent,
     services::template::VerifyEmail,
 };
 

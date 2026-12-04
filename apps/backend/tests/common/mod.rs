@@ -8,16 +8,19 @@ use std::{
 use chrono::{DateTime, Utc};
 use project_manager::{
     error::AppResult,
+    http::repositories::alert_settings::PgAlertSettingsRepository,
     http::state::AppState,
     models::ConnectedApp,
     platform::files::ObjectStore,
-    repositories::{
-        http::oauth::{
-            AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
+    services::{
+        notifications::settings::AlertSettings,
+        oauth::{
+            repository::{
+                AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
+            },
+            OAuth,
         },
-        notifications::PgNotificationRepository,
     },
-    services::{notifications::settings::AlertSettings, oauth::OAuth},
 };
 use uuid::Uuid;
 
@@ -275,7 +278,7 @@ pub fn offline_state(oauth: OAuth) -> AppState {
             Default::default(),
         ),
         events: Default::default(),
-        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
+        alert_settings: AlertSettings::new(PgAlertSettingsRepository::new(db.clone())),
         oauth,
         db,
         jwt_secret: JWT_SECRET.into(),

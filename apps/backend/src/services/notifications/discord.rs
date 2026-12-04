@@ -1,13 +1,45 @@
 use std::future::Future;
 
+use uuid::Uuid;
+
 use crate::{
-    repositories::discord::notifications::{
-        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
-    },
+    models::{SprintEndingEvent, StalledTaskEvent},
     vocabulary::DiscordTargetKind,
 };
 
 use super::{board_url, stalled_task_age};
+
+#[derive(Debug)]
+pub struct DiscordSprintReminder {
+    pub event: SprintEndingEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct DiscordStalledTask {
+    pub event: StalledTaskEvent,
+    pub destination_id: Uuid,
+    pub target_kind: DiscordTargetKind,
+    pub channel_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+pub trait DiscordNotificationRepository: Sync {
+    fn discord_sprint_reminders(
+        &self,
+    ) -> impl Future<Output = anyhow::Result<Vec<DiscordSprintReminder>>> + Send;
+    fn discord_stalled_tasks(
+        &self,
+    ) -> impl Future<Output = anyhow::Result<Vec<DiscordStalledTask>>> + Send;
+    fn claim(
+        &self,
+        kind: &str,
+        dedupe_key: &str,
+    ) -> impl Future<Output = anyhow::Result<bool>> + Send;
+}
 
 pub trait DiscordDelivery: Sync {
     fn resolve_channel_id(
