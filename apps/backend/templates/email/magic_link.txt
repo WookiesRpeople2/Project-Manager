@@ -1,0 +1,8 @@
+Hi {{ name }},
+
+Sign in to Project Manager by opening this link:
+{{ sign_in_url }}
+
+The link works once and expires in {{ minutes }} minutes.
+
+If you didn’t ask for this link, you can ignore this message.

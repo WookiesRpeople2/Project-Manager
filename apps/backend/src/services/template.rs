@@ -23,6 +23,16 @@ define_email! {
 }
 
 define_email! {
+    pub magic_link as MagicLink {
+        html: "email/magic_link.html",
+        text: "email/magic_link.txt",
+        name: &'a str,
+        sign_in_url: &'a str,
+        minutes: i64,
+    }
+}
+
+define_email! {
     pub sprint_ending as SprintEnding {
         html: "email/sprint_ending.html",
         text: "email/sprint_ending.txt",
