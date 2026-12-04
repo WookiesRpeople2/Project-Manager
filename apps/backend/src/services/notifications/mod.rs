@@ -1,6 +1,7 @@
 pub mod discord;
 pub mod email;
 pub mod settings;
+pub mod worker;
 
 use chrono::{Duration, Utc};
 

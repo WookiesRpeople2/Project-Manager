@@ -1,26 +1,37 @@
 use crate::{
-    error::AppResult,
+    error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    repositories::{discord_tasks, tasks},
-    services::membership::require_member,
+    repositories::tasks::TaskRepository,
 };
-use sqlx::PgPool;
+use std::sync::Arc;
+
+use crate::vocabulary::MemberRole;
 use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct Tasks {
-    db: PgPool,
+    repository: Arc<dyn TaskRepository>,
     events: ProjectEvents,
 }
 
 impl Tasks {
-    pub fn new(db: PgPool, events: ProjectEvents) -> Self {
-        Self { db, events }
+    pub fn new(repository: impl TaskRepository + 'static, events: ProjectEvents) -> Self {
+        Self {
+            repository: Arc::new(repository),
+            events,
+        }
+    }
+
+    pub async fn member_role(&self, user: Uuid, project: Uuid) -> AppResult<MemberRole> {
+        self.repository
+            .member_role(project, user)
+            .await?
+            .ok_or(AppError::Forbidden)
     }
 
     pub async fn check_member(&self, user: Uuid, project: Uuid) -> AppResult<()> {
-        require_member(&self.db, project, user).await?;
+        self.member_role(user, project).await?;
         Ok(())
     }
 
@@ -28,10 +39,14 @@ impl Tasks {
         &self,
         user: Uuid,
         project: Uuid,
-        body: CreateTaskRequest,
+        mut body: CreateTaskRequest,
     ) -> AppResult<Task> {
         self.check_member(user, project).await?;
-        let task = tasks::create(&self.db, project, body).await?;
+        if body.title.trim().is_empty() {
+            return Err(AppError::BadRequest("title required".into()));
+        }
+        body.title = body.title.trim().to_owned();
+        let task = self.repository.create(project, body).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskCreated { task: task.clone() });
         Ok(task)
@@ -39,7 +54,7 @@ impl Tasks {
 
     pub async fn get(&self, user: Uuid, project: Uuid, id: Uuid) -> AppResult<Task> {
         self.check_member(user, project).await?;
-        tasks::fetch_task(&self.db, project, id).await
+        self.repository.fetch_task(project, id).await
     }
 
     pub async fn update(
@@ -50,7 +65,7 @@ impl Tasks {
         body: UpdateTaskRequest,
     ) -> AppResult<Task> {
         self.check_member(user, project).await?;
-        let task = tasks::update(&self.db, project, id, body).await?;
+        let task = self.repository.update(project, id, body).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskUpdated { task: task.clone() });
         Ok(task)
@@ -65,7 +80,10 @@ impl Tasks {
         position: Option<f64>,
     ) -> AppResult<Task> {
         self.check_member(user, project).await?;
-        let task = tasks::move_to_column(&self.db, project, id, column, position).await?;
+        let task = self
+            .repository
+            .move_to_column(project, id, column, position)
+            .await?;
         self.events
             .broadcast(project, ProjectEvent::TaskMoved { task: task.clone() });
         Ok(task)
@@ -73,7 +91,7 @@ impl Tasks {
 
     pub async fn delete(&self, user: Uuid, project: Uuid, id: Uuid) -> AppResult<()> {
         self.check_member(user, project).await?;
-        tasks::delete(&self.db, project, id).await?;
+        self.repository.delete(project, id).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskDeleted { task_id: id });
         Ok(())
@@ -84,7 +102,7 @@ impl Tasks {
         user_id: Uuid,
         query: String,
     ) -> AppResult<Vec<(Uuid, String)>> {
-        discord_tasks::projects(&self.db, user_id, query).await
+        self.repository.projects(user_id, query).await
     }
 
     pub(crate) async fn columns(
@@ -92,7 +110,7 @@ impl Tasks {
         project_id: Uuid,
         query: String,
     ) -> AppResult<Vec<(Uuid, String)>> {
-        discord_tasks::columns(&self.db, project_id, query).await
+        self.repository.columns(project_id, query).await
     }
 
     pub(crate) async fn tasks(
@@ -100,19 +118,19 @@ impl Tasks {
         project_id: Uuid,
         query: String,
     ) -> AppResult<Vec<(i32, String)>> {
-        discord_tasks::tasks(&self.db, project_id, query).await
+        self.repository.tasks(project_id, query).await
     }
 
     pub(crate) async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid> {
-        discord_tasks::linked_user(&self.db, discord_id).await
+        self.repository.linked_user(discord_id).await
     }
 
     pub(crate) async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>> {
-        discord_tasks::active_sprint(&self.db, project_id).await
+        self.repository.active_sprint(project_id).await
     }
 
     pub(crate) async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid> {
-        discord_tasks::task_id(&self.db, project_id, number).await
+        self.repository.task_id(project_id, number).await
     }
 
     pub(crate) async fn columns_named(
@@ -120,6 +138,6 @@ impl Tasks {
         project_id: Uuid,
         name: &str,
     ) -> AppResult<Vec<(Uuid, bool)>> {
-        discord_tasks::columns_named(&self.db, project_id, name).await
+        self.repository.columns_named(project_id, name).await
     }
 }

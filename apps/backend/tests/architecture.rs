@@ -21,7 +21,10 @@ const RULES: &[(&str, &[&str])] = &[
         "repositories",
         &["services", "http", "discord", "axum", "tower_http"],
     ),
-    ("services", &["http", "discord", "axum", "tower_http"]),
+    (
+        "services",
+        &["http", "discord", "axum", "tower_http", "sqlx"],
+    ),
     ("discord", &["http", "repositories", "sqlx"]),
     ("http", &["discord"]),
 ];
@@ -241,6 +244,7 @@ fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
 #[test]
 fn dependency_rules_handle_macros_and_crate_root_imports() {
     let services = RULES.iter().find(|rule| rule.0 == "services").unwrap().1;
+    assert_eq!(violations("use sqlx::PgPool;", 1, services), ["sqlx"]);
     assert_eq!(
         violations(
             "const _: () = { dbg!(crate::r#http::THING); };",
