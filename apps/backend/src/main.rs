@@ -1,5 +1,6 @@
 use std::{net::SocketAddr, sync::Arc};
 
+use anyhow::Context;
 use dashmap::DashMap;
 use sea_orm::{ConnectOptions, Database};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -36,26 +37,25 @@ async fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let database_url = env::or("DATABASE_URL", || {
-        "postgres://pm:pm@localhost:5432/project_manager".into()
-    });
-    let jwt_secret = env::or("JWT_SECRET", || "dev-secret-change-me".into());
-    let bind = env::or("BIND_ADDR", || "0.0.0.0:8080".into());
-    let origin = env::or("FRONTEND_ORIGIN", || "http://localhost:5173".into());
+    let required = |name: &str| {
+        env::optional(name).with_context(|| format!("{name} must be set; see .env.example"))
+    };
+    let database_url = required("DATABASE_URL")?;
+    let jwt_secret = required("JWT_SECRET")?;
+    let bind = required("BIND_ADDR")?;
+    let origin = required("FRONTEND_ORIGIN")?;
     let github_client_id = env::optional("GITHUB_CLIENT_ID");
     let github_client_secret = env::optional("GITHUB_CLIENT_SECRET");
-    let github_callback_url = env::or("GITHUB_CALLBACK_URL", || {
-        format!("{}/api/auth/github/callback", origin.trim_end_matches('/'))
-    });
+    let github_callback_url = env::optional("GITHUB_CALLBACK_URL")
+        .unwrap_or_else(|| format!("{}/api/auth/github/callback", origin.trim_end_matches('/')));
     let email = EmailClient::from_env();
     if email.is_none() {
         tracing::warn!("RESEND_API_KEY not set; outbound email is disabled");
     }
     let discord = DiscordBot::from_env();
     let discord_client_secret = env::optional("DISCORD_CLIENT_SECRET");
-    let discord_callback_url = env::or("DISCORD_CALLBACK_URL", || {
-        format!("{}/api/auth/discord/callback", origin.trim_end_matches('/'))
-    });
+    let discord_callback_url = env::optional("DISCORD_CALLBACK_URL")
+        .unwrap_or_else(|| format!("{}/api/auth/discord/callback", origin.trim_end_matches('/')));
     let integrations_secrets = SecretBox::from_env();
     if discord.is_none() {
         tracing::warn!(

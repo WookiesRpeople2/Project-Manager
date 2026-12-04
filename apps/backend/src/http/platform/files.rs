@@ -7,13 +7,15 @@ use aws_sdk_s3::{
 use bytes::Bytes;
 use uuid::Uuid;
 
+use super::env;
 use crate::http::{
     error::{AppError, AppResult},
     vocabulary::DocumentKind,
 };
 
 fn required_env(name: &str) -> AppResult<String> {
-    std::env::var(name).map_err(|_| AppError::Internal(format!("missing required env var {name}")))
+    env::optional(name)
+        .ok_or_else(|| AppError::Internal(format!("missing required env var {name}")))
 }
 
 #[derive(Clone)]

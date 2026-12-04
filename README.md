@@ -7,7 +7,7 @@ Multi-user project manager with Kanban, feature specs, playable mockups, git com
 ## Layout
 
 ```
-apps/backend               Axum API, SQL migrations, OpenAPI contract (openapi.json)
+apps/backend               Axum API, SeaORM migrations, OpenAPI contract (openapi.json)
 apps/frontend              React app, organised with Feature-Sliced Design
 apps/frontend/oxlint-plugin  Oxlint JS plugins: FSD boundaries and code style
 packages/openapi-codegen   Contract → TypeScript types, as a CLI and a Vite plugin

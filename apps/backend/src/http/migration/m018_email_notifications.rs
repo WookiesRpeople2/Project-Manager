@@ -1,3 +1,6 @@
+use sea_orm_migration::prelude::*;
+
+pub const SQL: &str = r#"
 ALTER TABLE users
     ADD COLUMN email_verified_at TIMESTAMPTZ,
     ADD COLUMN email_verify_token_hash TEXT,
@@ -22,3 +25,20 @@ CREATE TABLE email_dispatches (
 );
 
 CREATE INDEX idx_email_dispatches_created ON email_dispatches (created_at);
+"#;
+
+pub struct Migration;
+
+impl MigrationName for Migration {
+    fn name(&self) -> &str {
+        "018_email_notifications"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.get_connection().execute_unprepared(SQL).await?;
+        Ok(())
+    }
+}

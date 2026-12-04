@@ -1,3 +1,6 @@
+use sea_orm_migration::prelude::*;
+
+pub const SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS document_folders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -14,3 +17,20 @@ ALTER TABLE documents
 
 CREATE INDEX IF NOT EXISTS idx_documents_folder
     ON documents(project_id, folder_id, pinned DESC, created_at DESC);
+"#;
+
+pub struct Migration;
+
+impl MigrationName for Migration {
+    fn name(&self) -> &str {
+        "004_doc_folders"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.get_connection().execute_unprepared(SQL).await?;
+        Ok(())
+    }
+}

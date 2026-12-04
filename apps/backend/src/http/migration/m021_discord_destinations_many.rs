@@ -1,3 +1,6 @@
+use sea_orm_migration::prelude::*;
+
+pub const SQL: &str = r#"
 CREATE TABLE project_discord_destinations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -34,3 +37,20 @@ ALTER TABLE project_integrations
     DROP COLUMN IF EXISTS discord_channel_id,
     DROP COLUMN IF EXISTS discord_user_id,
     DROP COLUMN IF EXISTS discord_label;
+"#;
+
+pub struct Migration;
+
+impl MigrationName for Migration {
+    fn name(&self) -> &str {
+        "021_discord_destinations_many"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for Migration {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.get_connection().execute_unprepared(SQL).await?;
+        Ok(())
+    }
+}

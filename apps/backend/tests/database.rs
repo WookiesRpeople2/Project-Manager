@@ -7,7 +7,7 @@ use project_manager::{
     http::{
         entities::users,
         events::ProjectEvents,
-        migration::{self, legacy, Migrator},
+        migration::{self, Migrator},
         models::{
             CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest,
             CreateProjectRequest, CreateRepoRequest, CreateSprintRequest, CreateTaskRequest,
@@ -443,7 +443,7 @@ async fn repositories_keep_the_fields_of_their_kind() {
 
 #[tokio::test]
 #[ignore = "needs DATABASE_URL pointing at a Postgres database"]
-async fn legacy_migrations_finish_before_sea_orm_migrations_run() {
+async fn databases_on_the_legacy_ledger_continue_with_sea_orm_migrations() {
     let admin = database().await;
     let name = format!("pm_legacy_{}", Uuid::new_v4().simple());
     admin
@@ -454,24 +454,16 @@ async fn legacy_migrations_finish_before_sea_orm_migrations_run() {
     url.set_path(&name);
     let db = Database::connect(url.as_str()).await.unwrap();
 
-    db.execute_unprepared(include_str!(
-        "../migrations/legacy/015_schema_migrations.sql"
-    ))
-    .await
-    .unwrap();
-    db.execute_unprepared(include_str!("../migrations/legacy/001_init.sql"))
-        .await
-        .unwrap();
-    db.execute_unprepared("INSERT INTO schema_migrations (id) VALUES ('001_init')")
-        .await
-        .unwrap();
-
-    migration::run(&db).await.unwrap();
+    Migrator::up(&db, Some(5)).await.unwrap();
     db.execute_unprepared(
-        "INSERT INTO seaql_migrations (version, applied_at) VALUES ('025_magic_links', 0)",
+        "CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+         INSERT INTO schema_migrations (id) SELECT version FROM seaql_migrations;
+         DROP TABLE seaql_migrations;",
     )
     .await
     .unwrap();
+
+    migration::run(&db).await.unwrap();
     migration::run(&db).await.unwrap();
 
     let count = |sql: &'static str| {
@@ -486,12 +478,16 @@ async fn legacy_migrations_finish_before_sea_orm_migrations_run() {
         }
     };
     assert_eq!(
-        count("SELECT COUNT(*) AS count FROM schema_migrations").await,
-        legacy::MIGRATIONS.len() as i64
-    );
-    assert_eq!(
         count("SELECT COUNT(*) AS count FROM seaql_migrations").await,
         Migrator::migrations().len() as i64
+    );
+    assert_eq!(
+        count(
+            "SELECT COUNT(*) AS count FROM information_schema.tables \
+             WHERE table_name = 'schema_migrations'"
+        )
+        .await,
+        0
     );
     assert_eq!(
         count(
