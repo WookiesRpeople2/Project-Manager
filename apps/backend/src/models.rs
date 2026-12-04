@@ -252,7 +252,9 @@ pub struct DocumentAttachment {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterRequest {
     pub email: String,
-    pub password: String,
+    /// Omit to sign in with emailed links only.
+    #[schema(required = false)]
+    pub password: Option<String>,
     pub name: String,
 }
 
@@ -270,6 +272,16 @@ pub struct VerifyEmailRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ResendVerificationRequest {
     pub email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MagicLinkRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConsumeMagicLinkRequest {
+    pub token: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

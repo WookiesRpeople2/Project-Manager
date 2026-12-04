@@ -1,3 +1,4 @@
+pub mod magic_links;
 pub mod notifications;
 pub mod oauth;
 pub mod tasks;

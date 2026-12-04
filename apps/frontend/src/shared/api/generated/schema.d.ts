@@ -81,6 +81,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/magic-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["request_magic_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/magic-link/consume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["consume_magic_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/me": {
         parameters: {
             query?: never;
@@ -994,6 +1026,9 @@ export interface components {
             /** Format: date-time */
             last_refreshed_at: string | null;
         };
+        ConsumeMagicLinkRequest: {
+            token: string;
+        };
         CreateColumnRequest: {
             name: string;
         };
@@ -1166,6 +1201,9 @@ export interface components {
         LoginRequest: {
             email: string;
             password: string;
+        };
+        MagicLinkRequest: {
+            email: string;
         };
         /** @enum {string} */
         MemberRole: "owner" | "member";
@@ -1427,7 +1465,8 @@ export interface components {
         RegisterRequest: {
             email: string;
             name: string;
-            password: string;
+            /** @description Omit to sign in with emailed links only. */
+            password?: string | null;
         };
         RegisterResponse: {
             email: string;
@@ -1693,6 +1732,7 @@ export type AuthResponse = components['schemas']['AuthResponse'];
 export type BoardColumn = components['schemas']['BoardColumn'];
 export type Commit = components['schemas']['Commit'];
 export type ConnectedApp = components['schemas']['ConnectedApp'];
+export type ConsumeMagicLinkRequest = components['schemas']['ConsumeMagicLinkRequest'];
 export type CreateColumnRequest = components['schemas']['CreateColumnRequest'];
 export type CreateFeatureRequest = components['schemas']['CreateFeatureRequest'];
 export type CreateFolderRequest = components['schemas']['CreateFolderRequest'];
@@ -1720,6 +1760,7 @@ export type Feature = components['schemas']['Feature'];
 export type GithubStatus = components['schemas']['GithubStatus'];
 export type LinkDocumentRequest = components['schemas']['LinkDocumentRequest'];
 export type LoginRequest = components['schemas']['LoginRequest'];
+export type MagicLinkRequest = components['schemas']['MagicLinkRequest'];
 export type MemberRole = components['schemas']['MemberRole'];
 export type MockupKind = components['schemas']['MockupKind'];
 export type MoveTaskRequest = components['schemas']['MoveTaskRequest'];
@@ -2004,6 +2045,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_magic_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MagicLinkRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    consume_magic_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsumeMagicLinkRequest"];
             };
         };
         responses: {

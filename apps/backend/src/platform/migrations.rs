@@ -182,6 +182,12 @@ pub async fn run(db: &sqlx::PgPool) -> anyhow::Result<()> {
         include_str!("../../migrations/024_oauth_revocation.sql"),
     )
     .await?;
+    apply_migration(
+        db,
+        "025_magic_links",
+        include_str!("../../migrations/025_magic_links.sql"),
+    )
+    .await?;
 
     // Re-apply the safe 008 rewrite once for databases that already recorded the
     // older Todo→Reviewing version of 008 under the same migration id.

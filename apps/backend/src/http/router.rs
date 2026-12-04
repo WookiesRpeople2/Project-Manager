@@ -33,6 +33,8 @@ fn documented_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::auth::verify_email))
         .routes(routes!(routes::auth::resend_verification))
         .routes(routes!(routes::auth::current_user))
+        .routes(routes!(routes::auth::request_magic_link))
+        .routes(routes!(routes::auth::consume_magic_link))
         .routes(routes!(
             routes::oauth::review_authorization,
             routes::oauth::decide_authorization
