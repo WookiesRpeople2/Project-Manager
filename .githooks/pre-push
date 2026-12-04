@@ -5,5 +5,4 @@ if ! grep -E '^[^ ]+ [^ ]*[1-9a-f][^ ]* ' >/dev/null; then
   exit 0
 fi
 
-cd "$(git rev-parse --show-toplevel)"
 exec pnpm check </dev/null

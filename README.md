@@ -39,7 +39,7 @@ Run from the root for everything, or with `--filter @project-manager/backend|fro
 | `pnpm dev`                     | Backend (rebuild and restart on change) and Vite |
 | `pnpm lint` / `pnpm lint:fix`  | oxlint (frontend), clippy (backend)                     |
 | `pnpm format` / `format:check` | oxfmt (frontend), rustfmt (backend)                     |
-| `pnpm test`                    | Frontend lint plugin tests and Rust tests       |
+| `pnpm test`                    | Git hook, frontend lint plugin, and Rust tests |
 | `pnpm check`                   | All of the above                                 |
 | `pnpm build`                   | Production builds                                |
 | `pnpm openapi`                 | Regenerate the contract and the frontend types   |

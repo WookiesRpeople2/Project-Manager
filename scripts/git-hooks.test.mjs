@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -131,14 +132,27 @@ test("deleting a remote branch does not run pnpm check", () => {
   }
 });
 
+test("a hook edit applies on the next push without reinstalling", () => {
+  const fixture = setupRepo();
+  try {
+    const hook = join(fixture.repo, ".githooks/pre-push");
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const status = push(fixture.repo, ["-u", "origin", "HEAD"], fixture.envFor(0));
+    assert.equal(status, 1);
+    assert.equal(fixture.calls(), "");
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test("installing hooks outside a git checkout does nothing", () => {
   const dir = mkdtempSync(join(tmpdir(), "pm-hooks-nogit-"));
   try {
-    const result = execFileSync("node", [join(workspace, "scripts/install-git-hooks.mjs")], {
+    execFileSync("node", [join(workspace, "scripts/install-git-hooks.mjs")], {
       cwd: dir,
-      encoding: "utf8",
     });
-    assert.equal(result, "");
+    assert.deepEqual(readdirSync(dir), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
