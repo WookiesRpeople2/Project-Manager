@@ -59,7 +59,7 @@ pub fn new_verify_token() -> (String, String, chrono::DateTime<Utc>) {
     (raw, hash, Utc::now() + Duration::hours(48))
 }
 
-pub(crate) fn new_token() -> (String, String) {
+pub(super) fn new_token() -> (String, String) {
     use rand::RngCore;
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);

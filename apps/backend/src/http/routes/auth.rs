@@ -28,10 +28,7 @@ pub async fn register(
     Json(body): Json<RegisterRequest>,
 ) -> AppResult<Json<RegisterResponse>> {
     if body.email.trim().is_empty()
-        || body
-            .password
-            .as_ref()
-            .is_some_and(|password| password.len() < 6)
+        || matches!(&body.password, Some(password) if password.len() < 6)
     {
         return Err(AppError::BadRequest(
             "email required and password must be at least 6 characters".into(),
