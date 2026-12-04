@@ -1,3 +1,4 @@
+mod mcp;
 pub mod auth;
 mod openapi;
 pub mod router;

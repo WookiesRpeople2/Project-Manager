@@ -1,4 +1,8 @@
-use axum::{extract::DefaultBodyLimit, routing::get, Router};
+use axum::{
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+    Router,
+};
 use utoipa::{openapi::OpenApi as OpenApiDocument, OpenApi as _};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -158,6 +162,7 @@ pub fn app() -> Router<AppState> {
     let (router, _contract) = documented_routes().split_for_parts();
     router
         .route("/api/health", get(|| async { "ok" }))
+        .route("/api/mcp", post(super::mcp::handle))
         .route("/ws/projects/{project_id}", get(ws::ws_handler))
 }
 

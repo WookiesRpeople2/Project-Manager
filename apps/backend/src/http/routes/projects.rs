@@ -34,6 +34,11 @@ pub async fn list_projects(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> AppResult<Json<Vec<Project>>> {
+    Ok(Json(member_projects(&state, &user).await?))
+}
+
+/// Projects the user is a member of, newest first.
+pub async fn member_projects(state: &AppState, user: &AuthUser) -> AppResult<Vec<Project>> {
     let projects = sqlx::query_as::<_, Project>(
         "SELECT p.id, p.name, p.slug, p.created_at
          FROM projects p
@@ -44,7 +49,28 @@ pub async fn list_projects(
     .bind(user.id)
     .fetch_all(&state.db)
     .await?;
-    Ok(Json(projects))
+    Ok(projects)
+}
+
+/// Board columns of a project the user is a member of, in board order.
+pub async fn project_columns(
+    state: &AppState,
+    user: &AuthUser,
+    project_id: Uuid,
+) -> AppResult<Vec<BoardColumn>> {
+    require_member(state, project_id, user.id).await?;
+    columns_of(state, project_id).await
+}
+
+async fn columns_of(state: &AppState, project_id: Uuid) -> AppResult<Vec<BoardColumn>> {
+    let columns = sqlx::query_as::<_, BoardColumn>(
+        "SELECT id, project_id, name, position, created_at FROM board_columns
+         WHERE project_id = $1 ORDER BY position",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(columns)
 }
 
 #[utoipa::path(post, path = "/api/projects", tag = "projects")]
@@ -108,13 +134,7 @@ pub async fn get_project(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let columns = sqlx::query_as::<_, BoardColumn>(
-        "SELECT id, project_id, name, position, created_at FROM board_columns
-         WHERE project_id = $1 ORDER BY position",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let columns = columns_of(&state, project_id).await?;
 
     let mut tasks = sqlx::query_as::<_, Task>(
         "SELECT id, project_id, column_id, assignee_id, sprint_id, title, description, spec, position, priority,

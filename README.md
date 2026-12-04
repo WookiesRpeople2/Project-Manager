@@ -51,6 +51,31 @@ The backend’s [OpenAPI contract](apps/backend/openapi.json) describes the HTTP
 and WebSocket events. Run `pnpm openapi` to regenerate the contract and frontend
 types.
 
+## MCP
+
+The backend exposes a Streamable HTTP MCP endpoint at `POST /api/mcp`. Authenticate with the same bearer token you get from login (`Authorization: Bearer <token>`). Tools reuse project membership checks from the REST API.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_projects` | Projects you belong to |
+| `list_columns` | Board columns for a project |
+| `create_task` | Create a task (`column_id` optional → first column) |
+
+Example Cursor / Claude Desktop HTTP MCP config:
+
+```json
+{
+  "mcpServers": {
+    "project-manager": {
+      "url": "http://localhost:8080/api/mcp",
+      "headers": {
+        "Authorization": "Bearer <login-token>"
+      }
+    }
+  }
+}
+```
+
 ## Features
 
 - **Kanban** — drag tasks between columns; live sync via WebSockets
@@ -59,6 +84,8 @@ types.
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
 - **Multi-user** — invite members by email; shared realtime board
+
+- **MCP** — create tasks from agent clients through the Rust API
 
 ### Discord task commands
 
