@@ -82,31 +82,82 @@ impl TaskRepository for PgTaskRepository {
     }
 
     async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
-        super::discord_tasks::projects(&self.db, user_id, query).await
+        Ok(sqlx::query_as(
+            "SELECT p.id, p.name FROM projects p
+                 JOIN project_members m ON m.project_id = p.id
+                 WHERE m.user_id = $1 AND strpos(lower(p.name), lower($2)) > 0
+                 ORDER BY lower(p.name), p.id LIMIT 25",
+        )
+        .bind(user_id)
+        .bind(query)
+        .fetch_all(&self.db)
+        .await?)
     }
 
     async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
-        super::discord_tasks::columns(&self.db, project_id, query).await
+        Ok(sqlx::query_as(
+            "SELECT id, name FROM board_columns
+                     WHERE project_id = $1 AND strpos(lower(name), lower($2)) > 0
+                     ORDER BY position, id LIMIT 25",
+        )
+        .bind(project_id)
+        .bind(query)
+        .fetch_all(&self.db)
+        .await?)
     }
 
     async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>> {
-        super::discord_tasks::tasks(&self.db, project_id, query).await
+        Ok(sqlx::query_as(
+                    "SELECT task_number, title FROM tasks
+                     WHERE project_id = $1 AND task_number > 0 AND
+                        (strpos(lower(title), lower($2)) > 0 OR starts_with(task_number::text, ltrim($2, '#')))
+                     ORDER BY task_number DESC LIMIT 25",
+                )
+                .bind(project_id)
+                .bind(query)
+                .fetch_all(&self.db)
+                .await?)
     }
 
     async fn linked_user(&self, discord_id: &str) -> AppResult<Uuid> {
-        super::discord_tasks::linked_user(&self.db, discord_id).await
+        sqlx::query_scalar("SELECT id FROM users WHERE discord_id = $1")
+            .bind(discord_id)
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or(AppError::Unauthorized)
     }
 
     async fn active_sprint(&self, project_id: Uuid) -> AppResult<Option<Uuid>> {
-        super::discord_tasks::active_sprint(&self.db, project_id).await
+        Ok(
+            sqlx::query_scalar(
+                "SELECT id FROM sprints WHERE project_id = $1 AND status = 'active'",
+            )
+            .bind(project_id)
+            .fetch_optional(&self.db)
+            .await?,
+        )
     }
 
     async fn task_id(&self, project_id: Uuid, number: i32) -> AppResult<Uuid> {
-        super::discord_tasks::task_id(&self.db, project_id, number).await
+        sqlx::query_scalar("SELECT id FROM tasks WHERE project_id = $1 AND task_number = $2")
+            .bind(project_id)
+            .bind(number)
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or(AppError::NotFound)
     }
 
     async fn columns_named(&self, project_id: Uuid, name: &str) -> AppResult<Vec<(Uuid, bool)>> {
-        super::discord_tasks::columns_named(&self.db, project_id, name).await
+        Ok(sqlx::query_as(
+            "SELECT id, name = $2 AS exact FROM board_columns
+             WHERE project_id = $1 AND CASE WHEN $3::uuid IS NULL THEN lower(name) = lower($2) ELSE id = $3 END
+             ORDER BY exact DESC LIMIT 2",
+        )
+        .bind(project_id)
+        .bind(name)
+        .bind(Uuid::parse_str(name).ok())
+        .fetch_all(&self.db)
+        .await?)
     }
 }
 
