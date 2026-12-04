@@ -265,3 +265,17 @@ fn dependency_rules_handle_macros_and_crate_root_imports() {
     }
     assert!(violations("use discord::dispatch_sprint_reminders;", 2, services).is_empty());
 }
+
+#[test]
+fn discord_repositories_query_the_database_but_not_shared_repositories() {
+    let discord = RULES.iter().find(|rule| rule.0 == "discord").unwrap().1;
+    assert!(violations("use sqlx::{FromRow, PgPool};", 2, discord).is_empty());
+    assert_eq!(
+        violations(
+            "use crate::repositories::notifications::PgNotificationRepository;",
+            2,
+            discord
+        ),
+        ["repositories"]
+    );
+}
