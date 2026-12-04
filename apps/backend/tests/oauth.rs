@@ -628,3 +628,27 @@ async fn tokens_are_only_accepted_by_the_mcp_server_they_were_issued_for() {
     assert_eq!(issuing.authenticate(&token).await.unwrap(), Some(user));
     assert_eq!(other.authenticate(&token).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn cleanup_keeps_expired_codes_for_one_code_lifetime() {
+    let (oauth, offset) = clocked();
+    let user = Uuid::new_v4();
+    let (recent_client, recent) = approved_code(&oauth, user).await;
+    let (old_client, old) = approved_code(&oauth, user).await;
+
+    offset.store(6 * 60, Ordering::SeqCst);
+    oauth.sweep().await.unwrap();
+    let error = oauth
+        .exchange(code_exchange(&recent_client, &recent))
+        .await
+        .unwrap_err();
+    assert_eq!(error, invalid_grant("the code expired"));
+
+    offset.store(11 * 60, Ordering::SeqCst);
+    oauth.sweep().await.unwrap();
+    let error = oauth
+        .exchange(code_exchange(&old_client, &old))
+        .await
+        .unwrap_err();
+    assert_eq!(error, invalid_grant("unknown or already used code"));
+}
