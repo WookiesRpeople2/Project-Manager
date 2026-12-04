@@ -34,6 +34,14 @@ impl OAuthRepository for MemoryOAuthRepository {
         Ok(())
     }
 
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()> {
+        let mut tables = self.0.lock().unwrap();
+        if !tables.clients.iter().any(|stored| stored.id == client.id) {
+            tables.clients.push(client.clone());
+        }
+        Ok(())
+    }
+
     async fn client(&self, id: &str) -> AppResult<Option<OAuthClient>> {
         let tables = self.0.lock().unwrap();
         Ok(tables

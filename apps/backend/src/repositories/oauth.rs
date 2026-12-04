@@ -47,6 +47,7 @@ pub struct Grant {
 pub trait OAuthRepository: Send + Sync {
     async fn insert_client(&self, client: &OAuthClient) -> AppResult<()>;
     async fn client(&self, id: &str) -> AppResult<Option<OAuthClient>>;
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()>;
     async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()>;
     /// Removes and returns the code, so a code can be redeemed at most once.
     async fn take_code(&self, code_hash: &str) -> AppResult<Option<AuthorizationCode>>;
@@ -152,6 +153,20 @@ impl OAuthRepository for PgOAuthRepository {
                 secret_hash,
             },
         ))
+    }
+
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO oauth_clients (id, name, redirect_uris, auth_method)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&client.id)
+        .bind(&client.name)
+        .bind(&client.redirect_uris)
+        .bind(&client.auth_method)
+        .execute(&self.db)
+        .await?;
+        Ok(())
     }
 
     async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()> {

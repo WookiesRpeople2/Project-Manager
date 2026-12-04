@@ -1,3 +1,6 @@
+#[cfg(test)]
+extern crate self as project_manager;
+
 pub mod discord;
 pub mod error;
 pub mod events;
