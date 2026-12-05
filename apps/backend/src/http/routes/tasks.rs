@@ -1,13 +1,11 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use uuid::Uuid;
 
-use crate::{
-    error::AppResult,
-    http::auth::AuthUser,
-    http::state::AppState,
-    http::Json,
-    models::{CreateTaskRequest, MoveTaskRequest, OkResponse, Task, UpdateTaskRequest},
+use crate::http::models::{
+    CreateTaskRequest, MoveTaskRequest, OkResponse, Task, UpdateTaskRequest,
 };
+use crate::{http::auth::AuthUser, http::state::AppState, http::Json};
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/tasks", tag = "tasks")]
 pub async fn create_task(
@@ -15,12 +13,12 @@ pub async fn create_task(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateTaskRequest>,
-) -> AppResult<Json<Task>> {
-    state
+) -> ApiResult<Json<Task>> {
+    Ok(state
         .tasks
         .create(user.id, project_id, body)
         .await
-        .map(Json)
+        .map(Json)?)
 }
 
 #[utoipa::path(
@@ -32,12 +30,12 @@ pub async fn get_task(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Task>> {
-    state
+) -> ApiResult<Json<Task>> {
+    Ok(state
         .tasks
         .get(user.id, project_id, task_id)
         .await
-        .map(Json)
+        .map(Json)?)
 }
 
 #[utoipa::path(
@@ -50,12 +48,12 @@ pub async fn update_task(
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateTaskRequest>,
-) -> AppResult<Json<Task>> {
-    state
+) -> ApiResult<Json<Task>> {
+    Ok(state
         .tasks
         .update(user.id, project_id, task_id, body)
         .await
-        .map(Json)
+        .map(Json)?)
 }
 
 #[utoipa::path(
@@ -68,8 +66,8 @@ pub async fn move_task(
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<MoveTaskRequest>,
-) -> AppResult<Json<Task>> {
-    state
+) -> ApiResult<Json<Task>> {
+    Ok(state
         .tasks
         .move_to_column(
             user.id,
@@ -79,7 +77,7 @@ pub async fn move_task(
             Some(body.position),
         )
         .await
-        .map(Json)
+        .map(Json)?)
 }
 
 #[utoipa::path(
@@ -91,7 +89,7 @@ pub async fn delete_task(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     state.tasks.delete(user.id, project_id, task_id).await?;
     Ok(Json(OkResponse { ok: true }))
 }

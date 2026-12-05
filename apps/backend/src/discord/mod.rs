@@ -1,13 +1,15 @@
+pub mod account;
+pub mod alerts;
+pub mod client;
+pub mod destinations;
 mod interactions;
 pub use interactions::{register_commands, router};
 
+use self::alerts::DiscordDelivery;
+
 use crate::{
-    platform::{
-        discord::{DiscordBot, DiscordMessage},
-        secret_box::SecretBox,
-    },
-    services::notifications::discord::DiscordDelivery,
-    vocabulary::DiscordTargetKind,
+    discord::client::{DiscordBot, DiscordMessage},
+    http::{platform::secret_box::SecretBox, vocabulary::DiscordTargetKind},
 };
 
 pub struct DiscordChannel {

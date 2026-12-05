@@ -1,15 +1,13 @@
-//! The OAuth flow as an MCP client (Claude, ChatGPT, Cursor) sees it over HTTP.
-
-mod common;
+mod support;
 
 use axum::{
     body::{to_bytes, Body},
     http::{header, Method, Request, StatusCode},
     Router,
 };
-use common::{challenge, CALLBACK, ORIGIN, VERIFIER};
-use project_manager::http::{auth, router};
+use project_manager::{app, http::auth};
 use serde_json::{json, Value};
+use support::{challenge, CALLBACK, ORIGIN, VERIFIER};
 use tower::ServiceExt;
 use url::Url;
 use uuid::Uuid;
@@ -34,7 +32,7 @@ async fn send(app: &Router, request: Request<Body>) -> Reply {
 }
 
 fn app() -> Router {
-    router::app().with_state(common::offline_state(common::oauth()))
+    app::router(support::offline_state(support::oauth()))
 }
 
 fn get(path: &str) -> Request<Body> {
@@ -127,7 +125,7 @@ async fn discovery_documents_describe_the_mcp_resource_and_its_authorization_ser
 #[tokio::test]
 async fn a_client_registers_gets_consent_and_calls_mcp_with_the_issued_token() {
     let app = app();
-    let login = auth::create_token(Uuid::nil(), common::JWT_SECRET).unwrap();
+    let login = auth::create_token(Uuid::nil(), support::JWT_SECRET).unwrap();
 
     let registered = send(
         &app,
@@ -288,7 +286,7 @@ async fn the_consent_api_requires_a_signed_in_user() {
 
 #[tokio::test]
 async fn mcp_clients_may_call_oauth_endpoints_cross_origin_but_not_the_app_api() {
-    let app = app().layer(router::cors(ORIGIN.parse().unwrap()));
+    let app = app().layer(app::cors(ORIGIN.parse().unwrap()));
     let preflight = |path: &str| {
         Request::builder()
             .method(Method::OPTIONS)
@@ -336,9 +334,9 @@ fn form(path: &str, body: String) -> Request<Body> {
 
 #[tokio::test]
 async fn clients_revoke_tokens_at_the_rfc_7009_endpoint() {
-    let oauth = common::oauth();
-    let app = router::app().with_state(common::offline_state(oauth.clone()));
-    let (client_id, tokens) = common::connect(&oauth, Uuid::new_v4()).await;
+    let oauth = support::oauth();
+    let app = app::router(support::offline_state(oauth.clone()));
+    let (client_id, tokens) = support::connect(&oauth, Uuid::new_v4()).await;
 
     let revoked = send(
         &app,
@@ -387,11 +385,11 @@ async fn clients_revoke_tokens_at_the_rfc_7009_endpoint() {
 
 #[tokio::test]
 async fn signed_in_users_list_and_revoke_connected_apps() {
-    let oauth = common::oauth();
-    let app = router::app().with_state(common::offline_state(oauth.clone()));
+    let oauth = support::oauth();
+    let app = app::router(support::offline_state(oauth.clone()));
     let user = Uuid::new_v4();
-    let login = auth::create_token(user, common::JWT_SECRET).unwrap();
-    let (_, tokens) = common::connect(&oauth, user).await;
+    let login = auth::create_token(user, support::JWT_SECRET).unwrap();
+    let (_, tokens) = support::connect(&oauth, user).await;
     let authed = |method: Method, path: &str| {
         Request::builder()
             .method(method)

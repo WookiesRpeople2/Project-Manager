@@ -1,21 +1,28 @@
 use std::{net::SocketAddr, sync::Arc};
 
+use anyhow::Context;
 use dashmap::DashMap;
-use sqlx::postgres::PgPoolOptions;
+use sea_orm::{ConnectOptions, Database};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
-    discord::{self, DiscordChannel},
-    http::{router, state::AppState},
-    platform::{
-        discord::DiscordBot, email::EmailClient, files::ObjectStore, migrations,
-        secret_box::SecretBox,
+    app,
+    discord::{self, client::DiscordBot, DiscordChannel},
+    email::{
+        alerts::{self as email_alerts, EmailChannel},
+        client::EmailClient,
     },
-    repositories::{notifications::PgNotificationRepository, oauth::PgOAuthRepository},
-    services::{
-        notifications::{email::EmailChannel, settings::AlertSettings, worker},
-        oauth::OAuth,
+    http::{
+        events::ProjectEvents,
+        migration,
+        platform::{env, files::ObjectStore, secret_box::SecretBox},
+        services::{
+            alert_settings::AlertSettings, features::Features, projects::Projects,
+            sprints::Sprints, tasks::Tasks,
+        },
+        state::AppState,
     },
+    mcp::oauth::service::OAuth,
 };
 
 #[tokio::main]
@@ -23,43 +30,32 @@ async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "project_manager=debug,tower_http=info,sqlx=warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                "project_manager=debug,tower_http=info,sqlx=warn,sea_orm=warn".into()
+            }),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let database_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://pm:pm@localhost:5432/project_manager".into());
-    let jwt_secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "dev-secret-change-me".into());
-    let bind = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let origin =
-        std::env::var("FRONTEND_ORIGIN").unwrap_or_else(|_| "http://localhost:5173".into());
-    let github_client_id = std::env::var("GITHUB_CLIENT_ID")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
-    let github_client_secret = std::env::var("GITHUB_CLIENT_SECRET")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
-    let github_callback_url = std::env::var("GITHUB_CALLBACK_URL")
-        .unwrap_or_else(|_| format!("{}/api/auth/github/callback", origin.trim_end_matches('/')));
-    let github_token = std::env::var("GITHUB_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
+    let required = |name: &str| {
+        env::optional(name).with_context(|| format!("{name} must be set; see .env.example"))
+    };
+    let database_url = required("DATABASE_URL")?;
+    let jwt_secret = required("JWT_SECRET")?;
+    let bind = required("BIND_ADDR")?;
+    let origin = required("FRONTEND_ORIGIN")?;
+    let github_client_id = env::optional("GITHUB_CLIENT_ID");
+    let github_client_secret = env::optional("GITHUB_CLIENT_SECRET");
+    let github_callback_url = env::optional("GITHUB_CALLBACK_URL")
+        .unwrap_or_else(|| format!("{}/api/auth/github/callback", origin.trim_end_matches('/')));
     let email = EmailClient::from_env();
     if email.is_none() {
         tracing::warn!("RESEND_API_KEY not set; outbound email is disabled");
     }
     let discord = DiscordBot::from_env();
-    let discord_client_secret = std::env::var("DISCORD_CLIENT_SECRET")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let discord_callback_url = std::env::var("DISCORD_CALLBACK_URL")
-        .unwrap_or_else(|_| format!("{}/api/auth/discord/callback", origin.trim_end_matches('/')));
+    let discord_client_secret = env::optional("DISCORD_CLIENT_SECRET");
+    let discord_callback_url = env::optional("DISCORD_CALLBACK_URL")
+        .unwrap_or_else(|| format!("{}/api/auth/discord/callback", origin.trim_end_matches('/')));
     let integrations_secrets = SecretBox::from_env();
     if discord.is_none() {
         tracing::warn!(
@@ -75,47 +71,46 @@ async fn main() -> anyhow::Result<()> {
 
     let store = ObjectStore::from_env().await?;
 
-    let db = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&database_url)
-        .await?;
+    let mut options = ConnectOptions::new(database_url);
+    options.max_connections(10).sqlx_logging(false);
+    let db = Database::connect(options).await?;
 
-    migrations::run(&db).await?;
+    migration::run(&db).await?;
 
-    let notifications = PgNotificationRepository::new(db.clone());
-    worker::spawn(
-        notifications.clone(),
-        email
-            .clone()
-            .map(|client| EmailChannel::new(client, origin.clone())),
-        discord
-            .clone()
-            .zip(integrations_secrets.clone())
-            .map(|(bot, secrets)| DiscordChannel::new(bot, secrets)),
-        origin.clone(),
-    );
+    if let Some(email) = email.clone() {
+        email_alerts::spawn(db.clone(), EmailChannel::new(email, origin.clone()));
+    }
+    if let Some((bot, secrets)) = discord.clone().zip(integrations_secrets.clone()) {
+        discord::alerts::spawn(
+            db.clone(),
+            DiscordChannel::new(bot, secrets),
+            origin.clone(),
+        );
+    }
 
-    let events = project_manager::events::ProjectEvents::default();
-    let tasks = project_manager::services::tasks::Tasks::new(
-        project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
-        events.clone(),
-    );
-    let oauth = OAuth::new(PgOAuthRepository::new(db.clone()), &origin);
+    let events = ProjectEvents::default();
+    let tasks = Tasks::new(db.clone(), events.clone());
+    let projects = Projects::new(db.clone(), events.clone());
+    let features = Features::new(db.clone(), events.clone());
+    let sprints = Sprints::new(db.clone(), events.clone());
+    let oauth = OAuth::new(db.clone(), &origin);
     oauth.clone().spawn_cleanup();
-    let discord_routes = discord::router(tasks.clone(), discord.clone());
     discord::register_commands(discord.as_ref());
+    let alert_settings = AlertSettings::new(db.clone());
     let state = AppState {
         events,
         tasks,
-        oauth: oauth.clone(),
+        projects,
+        features,
+        sprints,
+        oauth,
         db,
-        alert_settings: AlertSettings::new(notifications),
+        alert_settings,
         jwt_secret,
         frontend_origin: origin.clone(),
         github_client_id,
         github_client_secret,
         github_callback_url,
-        github_token,
         email,
         discord,
         discord_client_secret,
@@ -125,12 +120,7 @@ async fn main() -> anyhow::Result<()> {
         store,
     };
 
-    let cors = router::cors(origin.parse()?);
-
-    let app = router::app()
-        .with_state(state)
-        .merge(discord_routes)
-        .layer(cors);
+    let app = app::router(state).layer(app::cors(origin.parse()?));
 
     let addr: SocketAddr = bind.parse()?;
     tracing::info!("listening on {addr}");

@@ -1,0 +1,266 @@
+use chrono::{DateTime, Utc};
+use sea_orm::{
+    sea_query::{Expr, ExprTrait, Query},
+    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
+    QueryOrder, QuerySelect, Set, TransactionTrait,
+};
+use uuid::Uuid;
+
+use super::{AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository};
+use crate::http::{
+    entities::{
+        oauth_authorization_codes as codes, oauth_clients as clients, oauth_grants as grants,
+    },
+    error::AppResult,
+    models::ConnectedApp,
+};
+
+fn client_row(client: &OAuthClient) -> clients::ActiveModel {
+    clients::ActiveModel {
+        id: Set(client.id.clone()),
+        name: Set(client.name.clone()),
+        redirect_uris: Set(client.redirect_uris.clone()),
+        auth_method: Set(client.auth_method.clone()),
+        secret_hash: Set(client.secret_hash.clone()),
+        created_at: Set(client.created_at),
+        ..Default::default()
+    }
+}
+
+#[async_trait::async_trait]
+impl OAuthRepository for DatabaseConnection {
+    async fn insert_client(&self, client: &OAuthClient) -> AppResult<()> {
+        clients::Entity::insert(client_row(client))
+            .exec_without_returning(self)
+            .await?;
+        Ok(())
+    }
+
+    async fn client(&self, id: &str) -> AppResult<Option<OAuthClient>> {
+        Ok(clients::Entity::find_by_id(id)
+            .one(self)
+            .await?
+            .map(OAuthClient::from))
+    }
+
+    async fn ensure_metadata_client(&self, client: &OAuthClient) -> AppResult<()> {
+        let mut row = client_row(client);
+        row.secret_hash = sea_orm::NotSet;
+        clients::Entity::insert(row)
+            .on_conflict_do_nothing()
+            .exec_without_returning(self)
+            .await?;
+        Ok(())
+    }
+
+    async fn insert_code(&self, code: &AuthorizationCode) -> AppResult<()> {
+        codes::Entity::insert(codes::ActiveModel {
+            code_hash: Set(code.code_hash.clone()),
+            client_id: Set(code.client_id.clone()),
+            user_id: Set(code.user_id),
+            redirect_uri: Set(code.redirect_uri.clone()),
+            code_challenge: Set(code.code_challenge.clone()),
+            scope: Set(code.scope.clone()),
+            resource: Set(code.resource.clone()),
+            expires_at: Set(code.expires_at),
+            ..Default::default()
+        })
+        .exec_without_returning(self)
+        .await?;
+        Ok(())
+    }
+
+    async fn claim_code(&self, code_hash: &str, grant_id: Uuid) -> AppResult<CodeClaim> {
+        let claimed = codes::Entity::update_many()
+            .col_expr(codes::Column::UsedAt, Expr::current_timestamp())
+            .col_expr(codes::Column::GrantId, Expr::value(grant_id))
+            .filter(codes::Column::CodeHash.eq(code_hash))
+            .filter(codes::Column::UsedAt.is_null())
+            .exec_with_returning(self)
+            .await?;
+        if let Some(code) = claimed.into_iter().next() {
+            return Ok(CodeClaim::Claimed(code.into()));
+        }
+        let known = codes::Entity::find_by_id(code_hash).one(self).await?;
+        Ok(match known {
+            Some(_) => CodeClaim::Reused,
+            None => CodeClaim::Unknown,
+        })
+    }
+
+    async fn insert_grant(&self, grant: &Grant, code_hash: &str) -> AppResult<bool> {
+        let tx = self.begin().await?;
+        let code = codes::Entity::find_by_id(code_hash)
+            .lock_exclusive()
+            .one(&tx)
+            .await?;
+        if !code.is_some_and(|code| code.revoked_at.is_none()) {
+            return Ok(false);
+        }
+        grants::ActiveModel {
+            id: Set(grant.id),
+            client_id: Set(grant.client_id.clone()),
+            user_id: Set(grant.user_id),
+            scope: Set(grant.scope.clone()),
+            resource: Set(grant.resource.clone()),
+            access_token_hash: Set(grant.access_token_hash.clone()),
+            access_expires_at: Set(grant.access_expires_at),
+            refresh_token_hash: Set(grant.refresh_token_hash.clone()),
+            refresh_expires_at: Set(grant.refresh_expires_at),
+            created_at: Set(grant.created_at),
+            ..Default::default()
+        }
+        .insert(&tx)
+        .await?;
+        clients::Entity::update_many()
+            .col_expr(clients::Column::AuthorizedAt, Expr::value(grant.created_at))
+            .filter(clients::Column::Id.eq(&grant.client_id))
+            .filter(clients::Column::AuthorizedAt.is_null())
+            .exec(&tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn grant_by_access_token(&self, access_token_hash: &str) -> AppResult<Option<Grant>> {
+        Ok(grants::Entity::find()
+            .filter(grants::Column::AccessTokenHash.eq(access_token_hash))
+            .one(self)
+            .await?
+            .map(Grant::from))
+    }
+
+    async fn grant_by_refresh_token(&self, refresh_token_hash: &str) -> AppResult<Option<Grant>> {
+        Ok(grants::Entity::find()
+            .filter(grants::Column::RefreshTokenHash.eq(refresh_token_hash))
+            .one(self)
+            .await?
+            .map(Grant::from))
+    }
+
+    async fn rotate_grant(&self, previous_refresh_hash: &str, grant: &Grant) -> AppResult<bool> {
+        let rotated = grants::Entity::update_many()
+            .set(grants::ActiveModel {
+                access_token_hash: Set(grant.access_token_hash.clone()),
+                access_expires_at: Set(grant.access_expires_at),
+                refresh_token_hash: Set(grant.refresh_token_hash.clone()),
+                refresh_expires_at: Set(grant.refresh_expires_at),
+                previous_refresh_token_hash: Set(grant.previous_refresh_token_hash.clone()),
+                refreshed_at: Set(grant.refreshed_at),
+                ..Default::default()
+            })
+            .filter(grants::Column::Id.eq(grant.id))
+            .filter(grants::Column::RefreshTokenHash.eq(previous_refresh_hash))
+            .exec(self)
+            .await?;
+        Ok(rotated.rows_affected == 1)
+    }
+
+    async fn delete_grant_by_previous_refresh_token(
+        &self,
+        refresh_token_hash: &str,
+    ) -> AppResult<bool> {
+        let deleted = grants::Entity::delete_many()
+            .filter(grants::Column::PreviousRefreshTokenHash.eq(refresh_token_hash))
+            .exec(self)
+            .await?;
+        Ok(deleted.rows_affected > 0)
+    }
+
+    async fn revoke_code(&self, code_hash: &str) -> AppResult<bool> {
+        let tx = self.begin().await?;
+        let revoked = codes::Entity::update_many()
+            .col_expr(
+                codes::Column::RevokedAt,
+                Expr::cust("COALESCE(revoked_at, NOW())"),
+            )
+            .filter(codes::Column::CodeHash.eq(code_hash))
+            .exec_with_returning(&tx)
+            .await?;
+        let Some(grant_id) = revoked.into_iter().next().and_then(|code| code.grant_id) else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let deleted = grants::Entity::delete_by_id(grant_id).exec(&tx).await?;
+        tx.commit().await?;
+        Ok(deleted.rows_affected > 0)
+    }
+
+    async fn delete_client_grant_by_token(
+        &self,
+        client_id: &str,
+        token_hash: &str,
+    ) -> AppResult<bool> {
+        let deleted = grants::Entity::delete_many()
+            .filter(grants::Column::ClientId.eq(client_id))
+            .filter(
+                Condition::any()
+                    .add(grants::Column::AccessTokenHash.eq(token_hash))
+                    .add(grants::Column::RefreshTokenHash.eq(token_hash)),
+            )
+            .exec(self)
+            .await?;
+        Ok(deleted.rows_affected > 0)
+    }
+
+    async fn connected_apps(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> AppResult<Vec<ConnectedApp>> {
+        Ok(grants::Entity::find()
+            .select_only()
+            .column(grants::Column::Id)
+            .column_as(clients::Column::Name, "client_name")
+            .column_as(grants::Column::CreatedAt, "connected_at")
+            .column_as(grants::Column::RefreshedAt, "last_refreshed_at")
+            .inner_join(clients::Entity)
+            .filter(grants::Column::UserId.eq(user_id))
+            .filter(grants::Column::RefreshExpiresAt.gt(now))
+            .order_by_desc(grants::Column::CreatedAt)
+            .into_model::<ConnectedApp>()
+            .all(self)
+            .await?)
+    }
+
+    async fn delete_user_grant(&self, user_id: Uuid, id: Uuid) -> AppResult<bool> {
+        let deleted = grants::Entity::delete_many()
+            .filter(grants::Column::Id.eq(id))
+            .filter(grants::Column::UserId.eq(user_id))
+            .exec(self)
+            .await?;
+        Ok(deleted.rows_affected > 0)
+    }
+
+    async fn delete_stale(&self, cutoffs: CleanupCutoffs) -> AppResult<()> {
+        let tx = self.begin().await?;
+        grants::Entity::delete_many()
+            .filter(grants::Column::RefreshExpiresAt.lte(cutoffs.grants_expired_before))
+            .exec(&tx)
+            .await?;
+        codes::Entity::delete_many()
+            .filter(codes::Column::ExpiresAt.lte(cutoffs.codes_expired_before))
+            .filter(
+                Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(grants::Entity)
+                        .and_where(
+                            Expr::col((grants::Entity, grants::Column::Id))
+                                .equals((codes::Entity, codes::Column::GrantId)),
+                        )
+                        .to_owned(),
+                )
+                .not(),
+            )
+            .exec(&tx)
+            .await?;
+        clients::Entity::delete_many()
+            .filter(clients::Column::AuthorizedAt.is_null())
+            .filter(clients::Column::CreatedAt.lte(cutoffs.clients_registered_before))
+            .exec(&tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

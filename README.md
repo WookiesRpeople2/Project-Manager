@@ -7,13 +7,31 @@ Multi-user project manager with Kanban, feature specs, playable mockups, git com
 ## Layout
 
 ```
-apps/backend               Axum API, SQL migrations, OpenAPI contract (openapi.json)
+apps/backend               Axum API, SeaORM migrations, OpenAPI contract (openapi.json)
 apps/frontend              React app, organised with Feature-Sliced Design
 apps/frontend/oxlint-plugin  Oxlint JS plugins: FSD boundaries and code style
 packages/openapi-codegen   Contract → TypeScript types, as a CLI and a Vite plugin
 ```
 
 One pnpm workspace and one Cargo workspace share the root. `pnpm install` installs npm packages, the crates and the pinned Rust toolchain ([pnpm cargo](https://pnpm.io/cargo)).
+
+## Top-level modules
+
+The backend (`apps/backend/src`) is a modular monolith. Its top-level modules are:
+
+```
+http      Core domain (entities, migrations, models, services, platform) and the REST API
+discord   Discord account linking, alert destinations and delivery, slash commands
+email     Resend client, templates, account verification, emailed reminders and alerts
+github    GitHub account linking, project repositories, commit sync
+mcp       Model Context Protocol endpoint and the OAuth server its clients use
+```
+
+`app.rs` composes them into one server and `main.rs` wires startup.
+
+A module is top-level when it is an integration with an outside system or protocol and owns all of that integration's logic: its API client, its OAuth flow, the rules for what it stores, and any routes or workers it serves itself. An integration builds on the `http` core (entities, services, models, errors) and never on another integration or on the REST surface (`http::routes`, `http::router`, `http::state`). The core never imports an integration. The REST handlers for an integration stay thin: they check access and call the integration.
+
+Code that only reshapes the core, such as a new resource, a new service, or a table, belongs in `http`. A helper that two integrations need belongs in the `http` core, not in either integration. `apps/backend/tests/architecture.rs` enforces these rules and the list of top-level modules.
 
 ## Quick start
 
@@ -110,7 +128,7 @@ The OAuth endpoints that clients discover automatically:
 ### Discord task commands
 
 To enable slash commands, configure `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`,
-and `DISCORD_INTERACTIONS_PUBLIC_KEY` with the values from the Discord application.
+and `INTERACTIONS_ENCRYPTION_KEY` with the values from the Discord application.
 In the Discord Developer Portal, set the Interactions Endpoint URL to
 `https://<your-app-host>/api/discord/interactions`.
 On startup, the backend replaces the application’s global commands with `/task` and `/help`.

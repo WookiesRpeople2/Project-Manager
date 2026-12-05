@@ -1,10 +1,9 @@
 use chrono::Utc;
-use project_manager::{
+use project_manager::http::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    repositories::tasks::TaskRepository,
-    services::tasks::Tasks,
+    services::tasks::{TaskRepository, Tasks},
     vocabulary::{MemberRole, TaskPriority},
 };
 use uuid::Uuid;

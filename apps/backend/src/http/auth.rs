@@ -1,3 +1,4 @@
+use crate::http::ApiError;
 use axum::{
     extract::FromRequestParts,
     http::{header::AUTHORIZATION, request::Parts},
@@ -7,7 +8,8 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation}
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::AppError, http::state::AppState, vocabulary::MemberRole};
+use crate::http::state::AppState;
+use crate::http::{error::AppError, vocabulary::MemberRole};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
@@ -67,7 +69,7 @@ pub struct AuthUser {
 }
 
 impl FromRequestParts<AppState> for AuthUser {
-    type Rejection = AppError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(
         parts: &mut Parts,
@@ -96,7 +98,6 @@ impl FromRequestParts<AppState> for AuthUser {
 }
 
 fn urlencoding_decode(s: &str) -> String {
-    // percent-decode common JWT-safe chars; fall back to raw
     match percent_decode(s) {
         Some(v) => v,
         None => s.to_string(),

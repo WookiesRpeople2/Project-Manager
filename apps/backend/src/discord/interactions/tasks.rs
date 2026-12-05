@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::{
+use crate::http::{
     error::{AppError, AppResult},
     models::{CreateTaskRequest, UpdateTaskRequest},
     services::tasks::Tasks,

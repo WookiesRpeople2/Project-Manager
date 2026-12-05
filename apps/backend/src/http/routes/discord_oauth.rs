@@ -1,15 +1,19 @@
+use crate::http::ApiResult;
 use axum::extract::State;
 use chrono::{Duration, Utc};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
+use crate::http::{
+    error::AppError,
+    models::{DiscordStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
+};
 use crate::{
-    error::{AppError, AppResult},
+    discord::account,
     http::auth::AuthUser,
     http::state::{AppState, OAuthPending},
     http::{Json, Query, Redirect},
-    models::{DiscordStatus, OkResponse, StartOAuthRequest, StartOAuthResponse},
 };
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -19,20 +23,6 @@ pub struct CallbackQuery {
     pub state: Option<String>,
     pub error: Option<String>,
     pub error_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct TokenResponse {
-    access_token: Option<String>,
-    error: Option<String>,
-    error_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DiscordUser {
-    id: String,
-    username: String,
-    global_name: Option<String>,
 }
 
 fn sanitize_return_to(path: Option<&str>) -> String {
@@ -48,23 +38,12 @@ fn sanitize_return_to(path: Option<&str>) -> String {
 pub async fn discord_status(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<DiscordStatus>> {
-    let row: Option<(Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT discord_id, discord_username FROM users WHERE id = $1")
-            .bind(user.id)
-            .fetch_optional(&state.db)
-            .await?;
-    let (discord_id, username) = match row {
-        Some((id, name)) => (
-            id.filter(|value| !value.is_empty()),
-            name.filter(|value| !value.is_empty()),
-        ),
-        None => (None, None),
-    };
+) -> ApiResult<Json<DiscordStatus>> {
+    let linked = account::linked(&state.db, user.id).await?;
     Ok(Json(DiscordStatus {
         configured: state.discord_configured(),
-        connected: discord_id.is_some(),
-        username,
+        connected: linked.discord_id.is_some(),
+        username: linked.username,
         bot_invite_url: state.discord.as_ref().map(|bot| bot.invite_url()),
     }))
 }
@@ -74,7 +53,7 @@ pub async fn discord_start(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<StartOAuthRequest>,
-) -> AppResult<Json<StartOAuthResponse>> {
+) -> ApiResult<Json<StartOAuthResponse>> {
     let _ = state.require_integrations_secrets()?;
     let (client_id, _) = state.discord_oauth_creds()?;
     let state_key: String = rand::thread_rng()
@@ -92,19 +71,9 @@ pub async fn discord_start(
         },
     );
 
-    let mut url = reqwest::Url::parse("https://discord.com/api/oauth2/authorize")
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-    url.query_pairs_mut()
-        .append_pair("client_id", &client_id)
-        .append_pair("redirect_uri", &state.discord_callback_url)
-        .append_pair("response_type", "code")
-        .append_pair("scope", "identify guilds")
-        .append_pair("state", &state_key)
-        .append_pair("prompt", "consent");
+    let url = account::authorize_url(&client_id, &state.discord_callback_url, &state_key)?;
 
-    Ok(Json(StartOAuthResponse {
-        url: url.to_string(),
-    }))
+    Ok(Json(StartOAuthResponse { url }))
 }
 
 #[utoipa::path(
@@ -132,10 +101,10 @@ pub async fn discord_callback(
     }
 }
 
-async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redirect> {
+async fn handle_callback(state: &AppState, q: CallbackQuery) -> ApiResult<Redirect> {
     if let Some(err) = q.error {
         let desc = q.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
+        return Err(AppError::BadRequest(desc).into());
     }
     let code = q
         .code
@@ -153,78 +122,22 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
         .ok_or_else(|| AppError::BadRequest("invalid or expired OAuth state".into()))?;
 
     if pending.expires_at < Utc::now() {
-        return Err(AppError::BadRequest("OAuth state expired".into()));
+        return Err(AppError::BadRequest("OAuth state expired".into()).into());
     }
 
     let (client_id, client_secret) = state.discord_oauth_creds()?;
-    let client = reqwest::Client::new();
-    let token_res = client
-        .post("https://discord.com/api/oauth2/token")
-        .form(&[
-            ("client_id", client_id.as_str()),
-            ("client_secret", client_secret.as_str()),
-            ("grant_type", "authorization_code"),
-            ("code", code.as_str()),
-            ("redirect_uri", state.discord_callback_url.as_str()),
-        ])
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    if !token_res.status().is_success() {
-        let body = token_res.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(format!(
-            "Discord token exchange failed: {body}"
-        )));
-    }
-
-    let token_body: TokenResponse = token_res
-        .json()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    if let Some(err) = token_body.error {
-        let desc = token_body.error_description.unwrap_or(err);
-        return Err(AppError::BadRequest(desc));
-    }
-
-    let access_token = token_body
-        .access_token
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| AppError::BadRequest("no access_token from Discord".into()))?;
-
-    let discord_user: DiscordUser = client
-        .get("https://discord.com/api/v10/users/@me")
-        .header("Authorization", format!("Bearer {access_token}"))
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .error_for_status()
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-        .json()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
-    let username = discord_user
-        .global_name
-        .filter(|name| !name.is_empty())
-        .unwrap_or(discord_user.username);
-
     let secrets = state.require_integrations_secrets()?;
-    let encrypted_token = secrets.encrypt(&access_token)?;
-
-    sqlx::query(
-        "UPDATE users SET
-            discord_id = $2,
-            discord_username = $3,
-            discord_access_token = $4
-         WHERE id = $1",
+    account::connect(
+        &state.db,
+        account::OAuthApp {
+            client_id: &client_id,
+            client_secret: &client_secret,
+            callback_url: &state.discord_callback_url,
+        },
+        secrets,
+        &code,
+        pending.user_id,
     )
-    .bind(pending.user_id)
-    .bind(&discord_user.id)
-    .bind(&username)
-    .bind(&encrypted_token)
-    .execute(&state.db)
     .await?;
 
     let dest = format!(
@@ -244,17 +157,8 @@ async fn handle_callback(state: &AppState, q: CallbackQuery) -> AppResult<Redire
 pub async fn discord_disconnect(
     State(state): State<AppState>,
     user: AuthUser,
-) -> AppResult<Json<OkResponse>> {
-    sqlx::query(
-        "UPDATE users SET
-            discord_id = NULL,
-            discord_username = NULL,
-            discord_access_token = NULL
-         WHERE id = $1",
-    )
-    .bind(user.id)
-    .execute(&state.db)
-    .await?;
+) -> ApiResult<Json<OkResponse>> {
+    account::disconnect(&state.db, user.id).await?;
     Ok(Json(OkResponse { ok: true }))
 }
 

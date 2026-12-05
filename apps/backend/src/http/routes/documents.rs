@@ -1,3 +1,5 @@
+use crate::http::forms::UploadDocumentForm;
+use crate::http::ApiResult;
 use std::{
     collections::HashMap,
     io::{BufWriter, Cursor, Write},
@@ -7,26 +9,28 @@ use axum::{
     body::Bytes,
     extract::{Path, State},
 };
+use sea_orm::{
+    sea_query::Expr, ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
+    QueryFilter, QueryOrder, Set,
+};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
-use crate::{
-    error::{AppError, AppResult},
+use crate::http::platform::files;
+use crate::http::{
+    entities::{document_attachments, document_folders, documents, task_mockups, tasks},
+    error::AppError,
     events::ProjectEvent,
+    models::{CreateTextDocumentRequest, DocFolder, Document, OkResponse, UpdateDocumentRequest},
+    vocabulary::DocumentKind,
+};
+use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json, Query},
-    models::{
-        CreateTextDocumentRequest, DocFolder, Document, OkResponse, UpdateDocumentRequest,
-        UploadDocumentForm,
-    },
-    platform::files,
-    vocabulary::DocumentKind,
 };
-
-const DOC_COLS: &str = "id, project_id, folder_id, name, mime, file_path, kind, pinned, created_at";
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -40,20 +44,55 @@ async fn ensure_folder(
     state: &AppState,
     project_id: Uuid,
     folder_id: Option<Uuid>,
-) -> AppResult<()> {
+) -> ApiResult<()> {
     let Some(fid) = folder_id else {
         return Ok(());
     };
-    let ok: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM document_folders WHERE id = $1 AND project_id = $2")
-            .bind(fid)
-            .bind(project_id)
-            .fetch_optional(&state.db)
-            .await?;
-    if ok.is_none() {
-        return Err(AppError::BadRequest("invalid folder".into()));
+    let ok = document_folders::Entity::find_by_id(fid)
+        .filter(document_folders::Column::ProjectId.eq(project_id))
+        .count(&state.db)
+        .await?;
+    if ok == 0 {
+        return Err(AppError::BadRequest("invalid folder".into()).into());
     }
     Ok(())
+}
+
+async fn find_document(
+    state: &AppState,
+    project_id: Uuid,
+    doc_id: Uuid,
+) -> ApiResult<Option<documents::Model>> {
+    Ok(documents::Entity::find_by_id(doc_id)
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .one(&state.db)
+        .await?)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_document(
+    state: &AppState,
+    project_id: Uuid,
+    folder_id: Option<Uuid>,
+    name: &str,
+    mime: &str,
+    key: &str,
+    kind: DocumentKind,
+    pinned: bool,
+) -> ApiResult<Document> {
+    let doc = documents::ActiveModel {
+        project_id: Set(project_id),
+        folder_id: Set(folder_id),
+        name: Set(name.to_owned()),
+        mime: Set(mime.to_owned()),
+        file_path: Set(key.to_owned()),
+        kind: Set(kind),
+        pinned: Set(pinned),
+        ..Default::default()
+    }
+    .insert(&state.db)
+    .await?;
+    Ok(doc.into())
 }
 
 #[utoipa::path(
@@ -67,36 +106,23 @@ pub async fn list_documents(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Query(q): Query<ListDocsQuery>,
-) -> AppResult<Json<Vec<Document>>> {
+) -> ApiResult<Json<Vec<Document>>> {
     require_member(&state, project_id, user.id).await?;
-    let docs = if q.all.unwrap_or(false) {
-        sqlx::query_as::<_, Document>(&format!(
-            "SELECT {DOC_COLS} FROM documents WHERE project_id = $1
-             ORDER BY pinned DESC, name"
-        ))
-        .bind(project_id)
-        .fetch_all(&state.db)
+    let mut query = documents::Entity::find().filter(documents::Column::ProjectId.eq(project_id));
+    if !q.all.unwrap_or(false) {
+        query = query.filter(match q.folder_id {
+            Some(folder_id) => documents::Column::FolderId.eq(folder_id),
+            None => documents::Column::FolderId.is_null(),
+        });
+    }
+    let docs: Vec<Document> = query
+        .order_by_desc(documents::Column::Pinned)
+        .order_by_asc(documents::Column::Name)
+        .all(&state.db)
         .await?
-    } else if let Some(folder_id) = q.folder_id {
-        sqlx::query_as::<_, Document>(&format!(
-            "SELECT {DOC_COLS} FROM documents
-             WHERE project_id = $1 AND folder_id = $2
-             ORDER BY pinned DESC, name"
-        ))
-        .bind(project_id)
-        .bind(folder_id)
-        .fetch_all(&state.db)
-        .await?
-    } else {
-        sqlx::query_as::<_, Document>(&format!(
-            "SELECT {DOC_COLS} FROM documents
-             WHERE project_id = $1 AND folder_id IS NULL
-             ORDER BY pinned DESC, name"
-        ))
-        .bind(project_id)
-        .fetch_all(&state.db)
-        .await?
-    };
+        .into_iter()
+        .map(Document::from)
+        .collect();
     Ok(Json(docs))
 }
 
@@ -106,7 +132,7 @@ pub async fn upload_document(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Form(form): Form<UploadDocumentForm>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let UploadDocumentForm {
         file,
@@ -131,19 +157,16 @@ pub async fn upload_document(
     }
     let key = files::save_upload(&state.store, project_id, &filename, &data, &mime).await?;
 
-    let doc = sqlx::query_as::<_, Document>(&format!(
-        "INSERT INTO documents (project_id, folder_id, name, mime, file_path, kind, pinned)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING {DOC_COLS}"
-    ))
-    .bind(project_id)
-    .bind(folder_id)
-    .bind(name.trim())
-    .bind(&mime)
-    .bind(&key)
-    .bind(kind)
-    .bind(pinned)
-    .fetch_one(&state.db)
+    let doc = insert_document(
+        &state,
+        project_id,
+        folder_id,
+        name.trim(),
+        &mime,
+        &key,
+        kind,
+        pinned,
+    )
     .await?;
 
     state.events.broadcast(
@@ -165,11 +188,11 @@ pub async fn create_text_document(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateTextDocumentRequest>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
+        return Err(AppError::BadRequest("name required".into()).into());
     }
     ensure_folder(&state, project_id, body.folder_id).await?;
     let content = body.content.unwrap_or_default();
@@ -184,19 +207,16 @@ pub async fn create_text_document(
     let data = Bytes::from(content.into_bytes());
     let key = files::save_upload(&state.store, project_id, &filename, &data, &mime).await?;
 
-    let doc = sqlx::query_as::<_, Document>(&format!(
-        "INSERT INTO documents (project_id, folder_id, name, mime, file_path, kind, pinned)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING {DOC_COLS}"
-    ))
-    .bind(project_id)
-    .bind(body.folder_id)
-    .bind(name)
-    .bind(&mime)
-    .bind(&key)
-    .bind(kind)
-    .bind(pinned)
-    .fetch_one(&state.db)
+    let doc = insert_document(
+        &state,
+        project_id,
+        body.folder_id,
+        name,
+        &mime,
+        &key,
+        kind,
+        pinned,
+    )
     .await?;
 
     state.events.broadcast(
@@ -218,16 +238,13 @@ pub async fn update_document(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateDocumentRequest>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
-    let existing = sqlx::query_as::<_, Document>(&format!(
-        "SELECT {DOC_COLS} FROM documents WHERE id = $1 AND project_id = $2"
-    ))
-    .bind(doc_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let existing = documents::Entity::find_by_id(doc_id)
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
 
     if let Some(content) = body.content {
         let data = Bytes::from(content.into_bytes());
@@ -241,7 +258,7 @@ pub async fn update_document(
         .name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
-        .unwrap_or(existing.name);
+        .unwrap_or_else(|| existing.name.clone());
     let kind = files::detect_doc_kind(&name, &existing.mime);
     let pinned = body.pinned.unwrap_or(existing.pinned);
     let folder_id = match body.folder_id {
@@ -250,19 +267,12 @@ pub async fn update_document(
     };
     ensure_folder(&state, project_id, folder_id).await?;
 
-    let doc = sqlx::query_as::<_, Document>(&format!(
-        "UPDATE documents SET name = $3, kind = $4, pinned = $5, folder_id = $6
-         WHERE id = $1 AND project_id = $2
-         RETURNING {DOC_COLS}"
-    ))
-    .bind(doc_id)
-    .bind(project_id)
-    .bind(name)
-    .bind(kind)
-    .bind(pinned)
-    .bind(folder_id)
-    .fetch_one(&state.db)
-    .await?;
+    let mut doc = existing.into_active_model();
+    doc.name = Set(name);
+    doc.kind = Set(kind);
+    doc.pinned = Set(pinned);
+    doc.folder_id = Set(folder_id);
+    let doc = Document::from(doc.update(&state.db).await?);
 
     state.events.broadcast(
         project_id,
@@ -282,18 +292,18 @@ pub async fn toggle_pin(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Document>> {
+) -> ApiResult<Json<Document>> {
     require_member(&state, project_id, user.id).await?;
-    let doc = sqlx::query_as::<_, Document>(&format!(
-        "UPDATE documents SET pinned = NOT pinned
-         WHERE id = $1 AND project_id = $2
-         RETURNING {DOC_COLS}"
-    ))
-    .bind(doc_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let doc = documents::Entity::update_many()
+        .col_expr(documents::Column::Pinned, Expr::cust("NOT pinned"))
+        .filter(documents::Column::Id.eq(doc_id))
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .exec_with_returning(&state.db)
+        .await?
+        .into_iter()
+        .next()
+        .map(Document::from)
+        .ok_or(AppError::NotFound)?;
 
     state.events.broadcast(
         project_id,
@@ -313,20 +323,14 @@ pub async fn delete_document(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let doc: Option<(String,)> =
-        sqlx::query_as("SELECT file_path FROM documents WHERE id = $1 AND project_id = $2")
-            .bind(doc_id)
-            .bind(project_id)
-            .fetch_optional(&state.db)
-            .await?;
-    let Some((path,)) = doc else {
-        return Err(AppError::NotFound);
+    let Some(doc) = find_document(&state, project_id, doc_id).await? else {
+        return Err(AppError::NotFound.into());
     };
-    sqlx::query("DELETE FROM documents WHERE id = $1")
-        .bind(doc_id)
-        .execute(&state.db)
+    let path = doc.file_path;
+    documents::Entity::delete_by_id(doc_id)
+        .exec(&state.db)
         .await?;
     let _ = state.store.delete(&path).await;
 
@@ -427,7 +431,6 @@ fn attachment_id_from_url(url: &str) -> Option<Uuid> {
 }
 
 fn normalize_task_lists(markdown: &str) -> String {
-    // Convert bare `[ ]` / `[x]` lines (and list-prefixed ones) into GFM task items.
     let re =
         regex::Regex::new(r"(?m)^(\s*)(?:[-*+]\s+)?\[([ xX])\](\s+)(.*)$").expect("task regex");
     re.replace_all(markdown, |caps: &regex::Captures| {
@@ -696,7 +699,7 @@ fn markdown_to_pdf(
     title: &str,
     markdown: &str,
     images: &HashMap<Uuid, Vec<u8>>,
-) -> AppResult<Vec<u8>> {
+) -> ApiResult<Vec<u8>> {
     use printpdf::{image_crate, BuiltinFont, Image, ImageTransform, Mm, PdfDocument};
 
     let (doc, page_idx, layer_idx) = PdfDocument::new(title, Mm(210.0), Mm(297.0), "Layer 1");
@@ -881,24 +884,25 @@ pub async fn export_documents_zip(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
 
-    let folders = sqlx::query_as::<_, DocFolder>(
-        "SELECT id, project_id, parent_id, name, created_at
-         FROM document_folders WHERE project_id = $1",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
-    let folder_map: HashMap<Uuid, DocFolder> = folders.into_iter().map(|f| (f.id, f)).collect();
+    let folder_map: HashMap<Uuid, DocFolder> = document_folders::Entity::find()
+        .filter(document_folders::Column::ProjectId.eq(project_id))
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(|folder| (folder.id, DocFolder::from(folder)))
+        .collect();
 
-    let docs = sqlx::query_as::<_, Document>(&format!(
-        "SELECT {DOC_COLS} FROM documents WHERE project_id = $1 ORDER BY name"
-    ))
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
+    let docs: Vec<Document> = documents::Entity::find()
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .order_by_asc(documents::Column::Name)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(Document::from)
+        .collect();
 
     let mut buffer = Cursor::new(Vec::new());
     {
@@ -912,16 +916,14 @@ pub async fn export_documents_zip(
             let (bytes, file_name) = if is_markdown_doc(doc) {
                 let (raw, _) = state.store.get(&doc.file_path).await?;
                 let md = String::from_utf8_lossy(&raw);
-                let att_rows: Vec<(Uuid, String)> = sqlx::query_as(
-                    "SELECT id, file_path FROM document_attachments WHERE document_id = $1",
-                )
-                .bind(doc.id)
-                .fetch_all(&state.db)
-                .await?;
+                let att_rows = document_attachments::Entity::find()
+                    .filter(document_attachments::Column::DocumentId.eq(doc.id))
+                    .all(&state.db)
+                    .await?;
                 let mut images = HashMap::new();
-                for (att_id, file_path) in att_rows {
-                    if let Ok((bytes, _)) = state.store.get(&file_path).await {
-                        images.insert(att_id, bytes);
+                for attachment in att_rows {
+                    if let Ok((bytes, _)) = state.store.get(&attachment.file_path).await {
+                        images.insert(attachment.id, bytes);
                     }
                 }
                 let pdf = markdown_to_pdf(&doc.name, &md, &images)?;
@@ -982,18 +984,12 @@ pub async fn raw_document(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
-    let doc: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT file_path, mime, name FROM documents WHERE id = $1 AND project_id = $2",
-    )
-    .bind(doc_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let Some((path, mime, name)) = doc else {
-        return Err(AppError::NotFound);
+    let Some(doc) = find_document(&state, project_id, doc_id).await? else {
+        return Err(AppError::NotFound.into());
     };
+    let (path, mime, name) = (doc.file_path, doc.mime, doc.name);
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime.unwrap_or(mime);
     Ok(Binary {
@@ -1012,19 +1008,16 @@ pub async fn raw_mockup(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, mockup_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT m.file_path, m.mime FROM task_mockups m
-         JOIN tasks t ON t.id = m.task_id
-         WHERE m.id = $1 AND t.project_id = $2 AND m.file_path IS NOT NULL",
-    )
-    .bind(mockup_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let Some((path, mime)) = row else {
-        return Err(AppError::NotFound);
+    let mockup = task_mockups::Entity::find_by_id(mockup_id)
+        .inner_join(tasks::Entity)
+        .filter(tasks::Column::ProjectId.eq(project_id))
+        .filter(task_mockups::Column::FilePath.is_not_null())
+        .one(&state.db)
+        .await?;
+    let Some((Some(path), mime)) = mockup.map(|mockup| (mockup.file_path, mockup.mime)) else {
+        return Err(AppError::NotFound.into());
     };
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime

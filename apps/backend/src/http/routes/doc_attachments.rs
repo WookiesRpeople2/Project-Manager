@@ -1,27 +1,31 @@
+use crate::http::forms::UploadAttachmentForm;
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+};
 use uuid::Uuid;
 
-use crate::{
-    error::{AppError, AppResult},
+use crate::http::platform::files;
+use crate::http::{
+    entities::{document_attachments as attachments, documents},
+    error::AppError,
     events::ProjectEvent,
+    models::{DocumentAttachment, OkResponse},
+};
+use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json},
-    models::{DocumentAttachment, OkResponse, UploadAttachmentForm},
-    platform::files,
 };
 
-const ATT_COLS: &str = "id, document_id, name, mime, file_path, created_at";
-
-async fn ensure_document(state: &AppState, project_id: Uuid, doc_id: Uuid) -> AppResult<()> {
-    let found: Option<(Uuid,)> =
-        sqlx::query_as("SELECT id FROM documents WHERE id = $1 AND project_id = $2")
-            .bind(doc_id)
-            .bind(project_id)
-            .fetch_optional(&state.db)
-            .await?;
-    if found.is_none() {
-        return Err(AppError::NotFound);
+async fn ensure_document(state: &AppState, project_id: Uuid, doc_id: Uuid) -> ApiResult<()> {
+    let found = documents::Entity::find_by_id(doc_id)
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .count(&state.db)
+        .await?;
+    if found == 0 {
+        return Err(AppError::NotFound.into());
     }
     Ok(())
 }
@@ -35,16 +39,17 @@ pub async fn list_attachments(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Vec<DocumentAttachment>>> {
+) -> ApiResult<Json<Vec<DocumentAttachment>>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
-    let items = sqlx::query_as::<_, DocumentAttachment>(&format!(
-        "SELECT {ATT_COLS} FROM document_attachments
-         WHERE document_id = $1 ORDER BY created_at"
-    ))
-    .bind(doc_id)
-    .fetch_all(&state.db)
-    .await?;
+    let items: Vec<DocumentAttachment> = attachments::Entity::find()
+        .filter(attachments::Column::DocumentId.eq(doc_id))
+        .order_by_asc(attachments::Column::CreatedAt)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(DocumentAttachment::from)
+        .collect();
     Ok(Json(items))
 }
 
@@ -58,7 +63,7 @@ pub async fn upload_attachment(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<UploadAttachmentForm>,
-) -> AppResult<Json<DocumentAttachment>> {
+) -> ApiResult<Json<DocumentAttachment>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
@@ -78,17 +83,17 @@ pub async fn upload_attachment(
         .to_string();
     let key = files::save_upload(&state.store, project_id, &filename, &data, &mime).await?;
 
-    let item = sqlx::query_as::<_, DocumentAttachment>(&format!(
-        "INSERT INTO document_attachments (document_id, name, mime, file_path)
-         VALUES ($1, $2, $3, $4)
-         RETURNING {ATT_COLS}"
-    ))
-    .bind(doc_id)
-    .bind(name.trim())
-    .bind(&mime)
-    .bind(&key)
-    .fetch_one(&state.db)
-    .await?;
+    let item = DocumentAttachment::from(
+        attachments::ActiveModel {
+            document_id: Set(doc_id),
+            name: Set(name.trim().to_owned()),
+            mime: Set(mime.clone()),
+            file_path: Set(key.clone()),
+            ..Default::default()
+        }
+        .insert(&state.db)
+        .await?,
+    );
 
     state.events.broadcast(
         project_id,
@@ -109,25 +114,21 @@ pub async fn delete_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id, attachment_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
-    let row: Option<(String,)> = sqlx::query_as(
-        "SELECT file_path FROM document_attachments
-         WHERE id = $1 AND document_id = $2",
-    )
-    .bind(attachment_id)
-    .bind(doc_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let Some((path,)) = row else {
-        return Err(AppError::NotFound);
+    let Some(attachment) = attachments::Entity::find_by_id(attachment_id)
+        .filter(attachments::Column::DocumentId.eq(doc_id))
+        .one(&state.db)
+        .await?
+    else {
+        return Err(AppError::NotFound.into());
     };
+    let path = attachment.file_path;
 
-    sqlx::query("DELETE FROM document_attachments WHERE id = $1")
-        .bind(attachment_id)
-        .execute(&state.db)
+    attachments::Entity::delete_by_id(attachment_id)
+        .exec(&state.db)
         .await?;
     let _ = state.store.delete(&path).await;
 
@@ -150,22 +151,18 @@ pub async fn raw_attachment(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, doc_id, attachment_id)): Path<(Uuid, Uuid, Uuid)>,
-) -> AppResult<Binary> {
+) -> ApiResult<Binary> {
     require_member(&state, project_id, user.id).await?;
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT a.file_path, a.mime, a.name
-         FROM document_attachments a
-         JOIN documents d ON d.id = a.document_id
-         WHERE a.id = $1 AND a.document_id = $2 AND d.project_id = $3",
-    )
-    .bind(attachment_id)
-    .bind(doc_id)
-    .bind(project_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let Some((path, mime, name)) = row else {
-        return Err(AppError::NotFound);
+    let Some(attachment) = attachments::Entity::find_by_id(attachment_id)
+        .inner_join(documents::Entity)
+        .filter(attachments::Column::DocumentId.eq(doc_id))
+        .filter(documents::Column::ProjectId.eq(project_id))
+        .one(&state.db)
+        .await?
+    else {
+        return Err(AppError::NotFound.into());
     };
+    let (path, mime, name) = (attachment.file_path, attachment.mime, attachment.name);
     let (bytes, stored_mime) = state.store.get(&path).await?;
     let content_type = stored_mime.unwrap_or(mime);
     Ok(Binary {

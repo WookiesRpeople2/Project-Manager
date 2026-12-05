@@ -1,55 +1,27 @@
+use crate::http::ApiResult;
 use axum::extract::{Path, State};
-use serde::Deserialize;
-use utoipa::ToSchema;
+use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 use uuid::Uuid;
 
-use crate::{
-    error::{AppError, AppResult},
+use crate::http::{
+    entities::{features, set_some, update_where},
+    error::AppError,
     events::ProjectEvent,
+    models::{CreateFeatureRequest, Feature, OkResponse, UpdateFeatureRequest},
+};
+use crate::{
     http::auth::{require_member, AuthUser},
     http::state::AppState,
     http::Json,
-    models::{Feature, OkResponse},
 };
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct CreateFeatureRequest {
-    pub name: String,
-    pub description: Option<String>,
-    pub color: Option<String>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct UpdateFeatureRequest {
-    pub name: Option<String>,
-    pub description: Option<String>,
-    pub color: Option<String>,
-}
 
 #[utoipa::path(get, path = "/api/projects/{project_id}/features", tag = "features")]
 pub async fn list_features(
     State(state): State<AppState>,
     user: AuthUser,
     Path(project_id): Path<Uuid>,
-) -> AppResult<Json<Vec<Feature>>> {
-    Ok(Json(project_features(&state, &user, project_id).await?))
-}
-
-/// Features of a project the user is a member of.
-pub async fn project_features(
-    state: &AppState,
-    user: &AuthUser,
-    project_id: Uuid,
-) -> AppResult<Vec<Feature>> {
-    require_member(state, project_id, user.id).await?;
-    let items = sqlx::query_as::<_, Feature>(
-        "SELECT id, project_id, name, description, color, created_at
-         FROM features WHERE project_id = $1 ORDER BY created_at",
-    )
-    .bind(project_id)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(items)
+) -> ApiResult<Json<Vec<Feature>>> {
+    Ok(Json(state.features.list(user.id, project_id).await?))
 }
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/features", tag = "features")]
@@ -58,42 +30,10 @@ pub async fn create_feature(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateFeatureRequest>,
-) -> AppResult<Json<Feature>> {
-    Ok(Json(insert_feature(&state, &user, project_id, body).await?))
-}
-
-/// Creates a feature for a project member and broadcasts it.
-pub async fn insert_feature(
-    state: &AppState,
-    user: &AuthUser,
-    project_id: Uuid,
-    body: CreateFeatureRequest,
-) -> AppResult<Feature> {
-    require_member(state, project_id, user.id).await?;
-    let name = body.name.trim();
-    if name.is_empty() {
-        return Err(AppError::BadRequest("name required".into()));
-    }
-    let color = body.color.unwrap_or_else(|| "#0D9488".into());
-    let item = sqlx::query_as::<_, Feature>(
-        "INSERT INTO features (project_id, name, description, color)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, project_id, name, description, color, created_at",
-    )
-    .bind(project_id)
-    .bind(name)
-    .bind(body.description.unwrap_or_default())
-    .bind(color)
-    .fetch_one(&state.db)
-    .await?;
-
-    state.events.broadcast(
-        project_id,
-        ProjectEvent::FeatureCreated {
-            feature: item.clone(),
-        },
-    );
-    Ok(item)
+) -> ApiResult<Json<Feature>> {
+    Ok(Json(
+        state.features.create(user.id, project_id, body).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -106,23 +46,22 @@ pub async fn update_feature(
     user: AuthUser,
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateFeatureRequest>,
-) -> AppResult<Json<Feature>> {
+) -> ApiResult<Json<Feature>> {
     require_member(&state, project_id, user.id).await?;
-    let item = sqlx::query_as::<_, Feature>(
-        "UPDATE features SET
-            name = COALESCE($3, name),
-            description = COALESCE($4, description),
-            color = COALESCE($5, color)
-         WHERE id = $1 AND project_id = $2
-         RETURNING id, project_id, name, description, color, created_at",
+    let item = update_where(
+        &state.db,
+        features::ActiveModel {
+            name: set_some(body.name),
+            description: set_some(body.description),
+            color: set_some(body.color),
+            ..Default::default()
+        },
+        Condition::all()
+            .add(features::Column::Id.eq(feature_id))
+            .add(features::Column::ProjectId.eq(project_id)),
     )
-    .bind(feature_id)
-    .bind(project_id)
-    .bind(body.name)
-    .bind(body.description)
-    .bind(body.color)
-    .fetch_optional(&state.db)
     .await?
+    .map(Feature::from)
     .ok_or(AppError::NotFound)?;
 
     state.events.broadcast(
@@ -143,15 +82,15 @@ pub async fn delete_feature(
     State(state): State<AppState>,
     user: AuthUser,
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<OkResponse>> {
+) -> ApiResult<Json<OkResponse>> {
     require_member(&state, project_id, user.id).await?;
-    let res = sqlx::query("DELETE FROM features WHERE id = $1 AND project_id = $2")
-        .bind(feature_id)
-        .bind(project_id)
-        .execute(&state.db)
+    let res = features::Entity::delete_many()
+        .filter(features::Column::Id.eq(feature_id))
+        .filter(features::Column::ProjectId.eq(project_id))
+        .exec(&state.db)
         .await?;
-    if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+    if res.rows_affected == 0 {
+        return Err(AppError::NotFound.into());
     }
     state
         .events

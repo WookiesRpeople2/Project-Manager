@@ -1,21 +1,12 @@
-use axum::{
-    extract::DefaultBodyLimit,
-    http::{header::WWW_AUTHENTICATE, HeaderName, HeaderValue},
-    routing::{get, post},
-    Router,
-};
-use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+use axum::{extract::DefaultBodyLimit, routing::get, Router};
 use utoipa::{openapi::OpenApi as OpenApiDocument, OpenApi as _};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-use crate::{
-    http::oauth,
-    http::openapi::{finalize, ApiDoc},
-    http::routes,
-    http::state::AppState,
-    http::ws,
-    http::MAX_UPLOAD_BYTES,
-    services::oauth::MCP_PATH,
+use crate::http::{
+    openapi::{finalize, ApiDoc},
+    routes,
+    state::AppState,
+    ws, MAX_UPLOAD_BYTES,
 };
 
 fn upload_routes() -> OpenApiRouter<AppState> {
@@ -174,24 +165,7 @@ pub fn app() -> Router<AppState> {
     let (router, _contract) = documented_routes().split_for_parts();
     router
         .route("/api/health", get(|| async { "ok" }))
-        .route(MCP_PATH, post(super::mcp::handle))
         .route("/ws/projects/{project_id}", get(ws::ws_handler))
-        .merge(oauth::routes())
-}
-
-/// The web app may call every route; MCP clients may call the OAuth and MCP routes from any origin.
-pub fn cors(frontend_origin: HeaderValue) -> CorsLayer {
-    CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(move |origin, parts| {
-            origin == frontend_origin || oauth::is_agent_path(parts.uri.path())
-        }))
-        .allow_methods(Any)
-        .allow_headers(Any)
-        .expose_headers([
-            WWW_AUTHENTICATE,
-            HeaderName::from_static("mcp-session-id"),
-            HeaderName::from_static("mcp-protocol-version"),
-        ])
 }
 
 pub fn contract() -> OpenApiDocument {

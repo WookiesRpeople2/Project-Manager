@@ -7,13 +7,11 @@ use std::{
 };
 
 use chrono::NaiveDate;
-use project_manager::{
-    repositories::notifications::{
-        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask, SprintEndingEvent,
-    },
-    services::notifications::discord::{dispatch_sprint_reminders, DiscordDelivery},
-    vocabulary::DiscordTargetKind,
+use project_manager::discord::alerts::{
+    dispatch_sprint_reminders, DiscordDelivery, DiscordNotificationRepository,
+    DiscordSprintReminder, DiscordStalledTask,
 };
+use project_manager::http::{models::SprintEndingEvent, vocabulary::DiscordTargetKind};
 use uuid::Uuid;
 
 struct Notifications {
@@ -22,6 +20,7 @@ struct Notifications {
     claims: Mutex<HashSet<(String, String)>>,
 }
 
+#[async_trait::async_trait]
 impl DiscordNotificationRepository for Notifications {
     async fn discord_sprint_reminders(&self) -> anyhow::Result<Vec<DiscordSprintReminder>> {
         Ok([("channel-a", 1), ("channel-b", 2), ("unreachable", 3)]

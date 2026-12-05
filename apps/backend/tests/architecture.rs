@@ -3,31 +3,176 @@ use std::{fs, path::Path};
 use proc_macro2::{TokenStream, TokenTree};
 use syn::{ext::IdentExt, visit::Visit, UseTree};
 
-// Roots which are shared by all layers live at src/ (for example, models and error).
-// Add a row here when a layer needs another dependency restriction.
+const INTEGRATIONS: &[&str] = &[
+    "crate::discord",
+    "crate::email",
+    "crate::github",
+    "crate::mcp",
+];
+const SURFACE: &[&str] = &[
+    "crate::http::routes",
+    "crate::http::router",
+    "crate::http::state",
+];
+
 const RULES: &[(&str, &[&str])] = &[
     (
-        "platform",
+        "src/discord",
         &[
-            "repositories",
-            "services",
-            "http",
-            "discord",
-            "axum",
-            "tower_http",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
         ],
     ),
     (
-        "repositories",
-        &["services", "http", "discord", "axum", "tower_http"],
+        "src/email",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
     ),
     (
-        "services",
-        &["http", "discord", "axum", "tower_http", "sqlx"],
+        "src/github",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::email",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
     ),
-    ("discord", &["http", "repositories", "sqlx"]),
-    ("http", &["discord"]),
+    (
+        "src/mcp",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/services",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/entities",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::services",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/platform",
+        &[
+            "axum",
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::services",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/migration",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::services",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/models.rs",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/vocabulary.rs",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/error.rs",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
+    (
+        "src/http/events.rs",
+        &[
+            "crate::discord",
+            "crate::email",
+            "crate::github",
+            "crate::mcp",
+            "crate::http::routes",
+            "crate::http::router",
+            "crate::http::state",
+        ],
+    ),
 ];
+
+const TOP_LEVEL_MODULES: &[&str] = &[
+    "app", "bin", "discord", "email", "github", "http", "lib", "main", "mcp",
+];
+
+fn rule(directory: &str) -> &'static [&'static str] {
+    RULES.iter().find(|rule| rule.0 == directory).unwrap().1
+}
 
 struct Dependencies {
     depth: usize,
@@ -48,17 +193,27 @@ impl Dependencies {
     }
 
     fn path(&mut self, segments: &[String]) {
-        let root = self
-            .crate_path(segments)
-            .and_then(|offset| segments.get(offset))
-            .or_else(|| {
-                segments
-                    .first()
-                    .filter(|name| matches!(name.as_str(), "axum" | "tower_http" | "sqlx"))
-            });
-        if let Some(root) = root.filter(|root| self.forbidden.contains(&root.as_str())) {
-            self.violations.push(root.clone());
+        let path = match self.crate_path(segments) {
+            Some(offset) => std::iter::once("crate")
+                .chain(segments[offset..].iter().map(String::as_str))
+                .collect::<Vec<_>>(),
+            None if matches!(segments.first().map(String::as_str), Some("super")) => return,
+            None => segments.iter().map(String::as_str).collect(),
+        };
+        for forbidden in self.forbidden {
+            let prefix: Vec<_> = forbidden.split("::").collect();
+            if path.starts_with(&prefix) {
+                self.violations.push((*forbidden).into());
+            }
         }
+    }
+
+    fn starts_path(&self, ident: &str) -> bool {
+        matches!(ident, "crate" | "super")
+            || self
+                .forbidden
+                .iter()
+                .any(|forbidden| forbidden.split("::").next() == Some(ident))
     }
 
     fn imported_path(&mut self, segments: &[String]) {
@@ -79,12 +234,7 @@ impl Dependencies {
         while let Some(token) = tokens.get(index) {
             match token {
                 TokenTree::Group(group) => self.macro_paths(group.stream()),
-                TokenTree::Ident(ident)
-                    if matches!(
-                        ident.unraw().to_string().as_str(),
-                        "crate" | "super" | "axum" | "tower_http" | "sqlx"
-                    ) =>
-                {
+                TokenTree::Ident(ident) if self.starts_path(&ident.unraw().to_string()) => {
                     let mut path = vec![ident.unraw().to_string()];
                     while let [TokenTree::Punct(first), TokenTree::Punct(second), TokenTree::Ident(next), ..] =
                         &tokens[index + 1..]
@@ -172,6 +322,20 @@ fn violations(source: &str, depth: usize, forbidden: &'static [&'static str]) ->
     dependencies.violations
 }
 
+fn check_file(
+    path: &Path,
+    depth: usize,
+    forbidden: &'static [&'static str],
+    errors: &mut Vec<String>,
+) {
+    for target in violations(&fs::read_to_string(path).unwrap(), depth, forbidden) {
+        errors.push(format!(
+            "{} imports {target}, which this layer disallows",
+            path.display()
+        ));
+    }
+}
+
 fn check_directory(
     directory: &Path,
     depth: usize,
@@ -184,74 +348,117 @@ fn check_directory(
             check_directory(&path, depth + 1, forbidden, errors);
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let file_depth = depth + usize::from(path.file_name().unwrap() != "mod.rs");
-            for target in violations(&fs::read_to_string(&path).unwrap(), file_depth, forbidden) {
-                errors.push(format!(
-                    "{} imports {target}, which this layer disallows",
-                    path.display()
-                ));
-            }
+            check_file(&path, file_depth, forbidden, errors);
         }
     }
 }
 
 #[test]
 fn layers_only_depend_in_the_allowed_direction() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let backend = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut errors = Vec::new();
-    for (layer, forbidden) in RULES {
-        check_directory(&src.join(layer), 1, forbidden, &mut errors);
+    for (directory, forbidden) in RULES {
+        let depth = directory
+            .split('/')
+            .skip_while(|part| *part != "src")
+            .count()
+            - 1;
+        let module = backend.join(directory);
+        if module.is_dir() {
+            check_directory(&module, depth, forbidden, &mut errors);
+        } else {
+            check_file(&module, depth, forbidden, &mut errors);
+        }
     }
     errors.sort();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[test]
-fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
-    let forbidden = |layer| RULES.iter().find(|rule| rule.0 == layer).unwrap().1;
+fn rules_cover_every_integration_and_the_core_surface() {
+    for integration in INTEGRATIONS {
+        let module = format!("src/{}", integration.trim_start_matches("crate::"));
+        let forbidden = rule(&module);
+        for other in INTEGRATIONS.iter().filter(|other| *other != integration) {
+            assert!(forbidden.contains(other), "{module} may use {other}");
+        }
+        for surface in SURFACE {
+            assert!(forbidden.contains(surface), "{module} may use {surface}");
+        }
+    }
+    for (module, forbidden) in RULES.iter().filter(|rule| rule.0.starts_with("src/http")) {
+        for integration in INTEGRATIONS {
+            assert!(
+                forbidden.contains(integration),
+                "{module} may use {integration}"
+            );
+        }
+    }
+}
 
+#[test]
+fn the_crate_has_only_the_documented_top_level_modules() {
+    let backend = Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !backend.join("common").exists(),
+        "the common crate was folded into http"
+    );
+    let mut modules: Vec<_> = fs::read_dir(backend.join("src"))
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            path.file_stem().unwrap().to_string_lossy().into_owned()
+        })
+        .collect();
+    modules.sort();
+    assert_eq!(modules, TOP_LEVEL_MODULES);
+}
+
+#[test]
+fn dependency_rules_detect_grouped_imports_aliases_and_qualified_paths() {
     assert_eq!(
         violations(
-            "use crate::{r#services as s, repositories::{self as r}};",
+            "use crate::{r#github as g, mcp::{self as m}};",
             1,
-            forbidden("platform")
+            rule("src/discord")
         ),
-        ["repositories", "services"]
+        ["crate::github", "crate::mcp"]
     );
     assert_eq!(
         violations(
-            "mod child { pub use super::super::services::*; }",
+            "mod child { pub use super::super::http::services::*; }",
             1,
-            forbidden("repositories")
+            rule("src/http/entities")
         ),
-        ["services"]
+        ["crate::http::services"]
     );
     assert_eq!(
         violations(
-            "fn handler() -> (crate::http::Type, crate::discord::Type) { todo!() }",
-            2,
-            forbidden("services")
+            "fn handler() -> (crate::http::routes::Type, axum::Json<()>) { todo!() }",
+            1,
+            rule("src/github")
         ),
-        ["discord", "http"]
+        ["axum", "crate::http::routes"]
     );
     assert!(violations(
-        "use crate::{platform::discord::Client, repositories::notifications::Store};",
+        "use crate::http::{entities::tasks, services::projects::Projects, error::AppResult};",
         1,
-        forbidden("services")
+        rule("src/mcp")
     )
     .is_empty());
 }
 
 #[test]
 fn dependency_rules_handle_macros_and_crate_root_imports() {
-    let services = RULES.iter().find(|rule| rule.0 == "services").unwrap().1;
-    assert_eq!(violations("use sqlx::PgPool;", 1, services), ["sqlx"]);
+    let services = rule("src/http/services");
+    assert_eq!(violations("use axum::Json;", 3, services), ["axum"]);
     assert_eq!(
         violations(
-            "const _: () = { dbg!(crate::r#http::THING); };",
-            2,
+            "const _: () = { dbg!(crate::r#discord::THING); };",
+            3,
             services
         ),
-        ["http"]
+        ["crate::discord"]
     );
     for import in [
         "use crate as backend;",
@@ -259,9 +466,90 @@ fn dependency_rules_handle_macros_and_crate_root_imports() {
         "use super::{self as backend};",
     ] {
         assert_eq!(
-            violations(import, 1, services),
+            violations(import, 1, rule("src/discord")),
             ["crate root (use an explicit module)"]
         );
     }
-    assert!(violations("use discord::dispatch_sprint_reminders;", 2, services).is_empty());
+    assert!(violations("use discord::dispatch_sprint_reminders;", 3, services).is_empty());
+}
+
+#[test]
+fn integrations_never_reach_into_each_other() {
+    assert_eq!(
+        violations("use crate::github::commits::sync;", 1, rule("src/discord")),
+        ["crate::github"]
+    );
+    assert_eq!(
+        violations("use crate::discord::destinations;", 1, rule("src/github")),
+        ["crate::discord"]
+    );
+    assert_eq!(
+        violations(
+            "use crate::discord::account; use crate::github::repos;",
+            1,
+            rule("src/mcp")
+        ),
+        ["crate::discord", "crate::github"]
+    );
+}
+
+#[test]
+fn integrations_stay_below_the_rest_surface() {
+    for integration in ["src/discord", "src/email", "src/github", "src/mcp"] {
+        assert_eq!(
+            violations(
+                "use crate::http::{routes::projects, router::app, state::AppState};",
+                1,
+                rule(integration)
+            ),
+            [
+                "crate::http::router",
+                "crate::http::routes",
+                "crate::http::state"
+            ]
+        );
+    }
+}
+
+#[test]
+fn the_core_never_reaches_up_into_integrations_or_handlers() {
+    assert_eq!(
+        violations(
+            "use axum::Json; use crate::http::{routes::oauth, state::AppState}; use crate::mcp::oauth;",
+            3,
+            rule("src/http/services")
+        ),
+        [
+            "axum",
+            "crate::http::routes",
+            "crate::http::state",
+            "crate::mcp"
+        ]
+    );
+    assert_eq!(
+        violations(
+            "use crate::http::services::projects::Projects; use crate::github::repos;",
+            3,
+            rule("src/http/platform")
+        ),
+        ["crate::github", "crate::http::services"]
+    );
+    assert_eq!(
+        violations("use crate::discord::alerts;", 2, rule("src/http/models.rs")),
+        ["crate::discord"]
+    );
+    assert_eq!(
+        violations(
+            "use crate::email::client::EmailClient;",
+            2,
+            rule("src/http/platform")
+        ),
+        ["crate::email"]
+    );
+    assert!(violations(
+        "use crate::http::{entities::tasks, platform::tokens::hash_token, vocabulary::MemberRole};",
+        3,
+        rule("src/http/services")
+    )
+    .is_empty());
 }

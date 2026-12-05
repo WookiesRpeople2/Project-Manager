@@ -1054,7 +1054,6 @@ export interface components {
         };
         CreateRepoRequest: {
             github_repo?: string | null;
-            github_token?: string | null;
             kind: components["schemas"]["RepoKind"];
             local_path?: string | null;
             name: string;
@@ -1453,7 +1452,6 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             github_repo: string | null;
-            has_token: boolean;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["RepoKind"];
@@ -1649,9 +1647,7 @@ export interface components {
             name?: string | null;
         };
         UpdateRepoRequest: {
-            clear_token?: boolean | null;
             github_repo?: string | null;
-            github_token?: string | null;
             local_path?: string | null;
             name?: string | null;
         };

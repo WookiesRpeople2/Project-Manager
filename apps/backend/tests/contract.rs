@@ -4,52 +4,62 @@ use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
 };
-use project_manager::{
-    http::{auth, router, state::AppState, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB},
+use project_manager::http::services::{
+    alert_settings::AlertSettingsRepository, features::Features, projects::Projects,
+    sprints::Sprints,
+};
+use project_manager::http::{
     models::UpdateTaskRequest,
-    platform::files::ObjectStore,
-    repositories::notifications::PgNotificationRepository,
-    services::notifications::settings::AlertSettings,
     vocabulary::{
         DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus,
         SprintStatus, TaskPriority,
     },
 };
+use project_manager::{
+    http::{
+        auth, router, services::alert_settings::AlertSettings, state::AppState, MAX_UPLOAD_BYTES,
+        MAX_UPLOAD_MB,
+    },
+    mcp::oauth::service::OAuth,
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 fn offline_state() -> AppState {
-    let s3 = aws_sdk_s3::Config::builder()
-        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-        .region(aws_sdk_s3::config::Region::new("test"))
-        .build();
-    let db = sqlx::PgPool::connect_lazy("postgres://unused@localhost/unused").unwrap();
+    let db = sea_orm::DatabaseConnection::default();
     AppState {
         events: Default::default(),
-        tasks: project_manager::services::tasks::Tasks::new(
-            project_manager::repositories::tasks::PgTaskRepository::new(db.clone()),
-            Default::default(),
-        ),
-        alert_settings: AlertSettings::new(PgNotificationRepository::new(db.clone())),
-        oauth: project_manager::services::oauth::OAuth::new(
-            project_manager::repositories::oauth::PgOAuthRepository::new(db.clone()),
-            "http://localhost",
-        ),
+        tasks: project_manager::http::services::tasks::Tasks::new(db.clone(), Default::default()),
+        projects: Projects::new(db.clone(), Default::default()),
+        features: Features::new(db.clone(), Default::default()),
+        sprints: Sprints::new(db.clone(), Default::default()),
+        alert_settings: AlertSettings::new(db.clone()),
+        oauth: OAuth::new(db.clone(), "http://localhost"),
         db,
         jwt_secret: "test".into(),
         frontend_origin: "http://localhost".into(),
         github_client_id: None,
         github_client_secret: None,
         github_callback_url: String::new(),
-        github_token: None,
         email: None,
         discord: None,
         discord_client_secret: None,
         discord_callback_url: String::new(),
         integrations_secrets: None,
         oauth_states: Arc::default(),
-        store: ObjectStore::new(aws_sdk_s3::Client::from_conf(s3), "test".into()),
+        store: offline_store(),
     }
+}
+
+fn offline_store() -> project_manager::http::platform::files::ObjectStore {
+    let s3 = aws_sdk_s3::Config::builder()
+        .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
+        .region(aws_sdk_s3::config::Region::new("test"))
+        .build();
+    project_manager::http::platform::files::ObjectStore::new(
+        aws_sdk_s3::Client::from_conf(s3),
+        "test".into(),
+    )
 }
 
 async fn status_of(path: &str) -> StatusCode {
@@ -265,14 +275,12 @@ struct AlertSettingsFixture {
 }
 
 #[async_trait::async_trait]
-impl project_manager::repositories::notifications::AlertSettingsRepository
-    for AlertSettingsFixture
-{
+impl AlertSettingsRepository for AlertSettingsFixture {
     async fn member_role(
         &self,
         project_id: Uuid,
         user_id: Uuid,
-    ) -> project_manager::error::AppResult<Option<MemberRole>> {
+    ) -> project_manager::http::error::AppResult<Option<MemberRole>> {
         Ok(match (project_id == self.project, user_id) {
             (true, id) if id == self.owner => Some(MemberRole::Owner),
             (true, id) if id == self.member => Some(MemberRole::Member),
@@ -280,7 +288,10 @@ impl project_manager::repositories::notifications::AlertSettingsRepository
         })
     }
 
-    async fn stalled_task_days(&self, project_id: Uuid) -> project_manager::error::AppResult<i32> {
+    async fn stalled_task_days(
+        &self,
+        project_id: Uuid,
+    ) -> project_manager::http::error::AppResult<i32> {
         assert_eq!(project_id, self.project);
         Ok(*self.days.lock().unwrap())
     }
@@ -289,7 +300,7 @@ impl project_manager::repositories::notifications::AlertSettingsRepository
         &self,
         project_id: Uuid,
         days: i32,
-    ) -> project_manager::error::AppResult<()> {
+    ) -> project_manager::http::error::AppResult<()> {
         assert_eq!(project_id, self.project);
         *self.days.lock().unwrap() = days;
         Ok(())
