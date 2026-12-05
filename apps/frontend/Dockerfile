@@ -6,6 +6,7 @@ RUN npm install --global pnpm@12.23.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY apps/frontend/package.json apps/frontend/
 COPY packages/openapi-codegen/package.json packages/openapi-codegen/
+COPY scripts/ scripts/
 RUN pnpm install --frozen-lockfile --filter "@project-manager/frontend..."
 COPY apps/frontend apps/frontend
 COPY packages packages
