@@ -1,6 +1,7 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "001_init",
+    unless_table = "users",
+    r#"
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE users (
@@ -97,23 +98,5 @@ CREATE TABLE documents (
 );
 
 CREATE INDEX idx_documents_project ON documents(project_id, pinned DESC, created_at DESC);
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "001_init"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        if manager.has_table("users").await? {
-            return Ok(());
-        }
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

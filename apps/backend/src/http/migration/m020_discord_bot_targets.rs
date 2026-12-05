@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "020_discord_bot_targets",
+    r#"
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS discord_id TEXT,
     ADD COLUMN IF NOT EXISTS discord_username TEXT,
@@ -28,20 +28,5 @@ ALTER TABLE project_integrations
         discord_target_kind IS NULL
         OR discord_target_kind IN ('channel', 'dm')
     );
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "020_discord_bot_targets"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

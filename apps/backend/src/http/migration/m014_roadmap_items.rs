@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "014_roadmap_items",
+    r#"
 CREATE TABLE IF NOT EXISTS roadmap_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -18,20 +18,5 @@ CREATE TABLE IF NOT EXISTS roadmap_items (
 
 CREATE INDEX IF NOT EXISTS idx_roadmap_items_project
     ON roadmap_items(project_id, position, created_at);
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "014_roadmap_items"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

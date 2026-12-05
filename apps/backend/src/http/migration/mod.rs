@@ -1,3 +1,39 @@
+macro_rules! sql_migration {
+    ($name:literal) => {
+        sql_migration!(@define $name, |_manager| { Ok(()) });
+    };
+    ($name:literal, unless_table = $table:literal, $sql:expr) => {
+        pub const SQL: &str = $sql;
+        sql_migration!(@define $name, |manager| {
+            if manager.has_table($table).await? {
+                return Ok(());
+            }
+            super::execute(manager, SQL).await
+        });
+    };
+    ($name:literal, $sql:expr) => {
+        pub const SQL: &str = $sql;
+        sql_migration!(@define $name, |manager| { super::execute(manager, SQL).await });
+    };
+    (@define $name:literal, |$manager:ident| $up:block) => {
+        pub struct Migration;
+
+        impl sea_orm_migration::MigrationName for Migration {
+            fn name(&self) -> &str {
+                $name
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl sea_orm_migration::MigrationTrait for Migration {
+            async fn up(
+                &self,
+                $manager: &sea_orm_migration::SchemaManager,
+            ) -> Result<(), sea_orm::DbErr> $up
+        }
+    };
+}
+
 pub mod legacy;
 mod m001_init;
 mod m002_features_and_storage;
@@ -27,7 +63,7 @@ mod m025_magic_links;
 mod m026_board_columns_no_todo_rename;
 mod m20261204_000001_drop_repo_tokens;
 
-use sea_orm::{DatabaseConnection, DbErr};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr};
 use sea_orm_migration::{MigrationTrait, MigratorTrait};
 
 pub struct Migrator;
@@ -64,6 +100,11 @@ impl MigratorTrait for Migrator {
             Box::new(m20261204_000001_drop_repo_tokens::Migration),
         ]
     }
+}
+
+async fn execute(manager: &sea_orm_migration::SchemaManager<'_>, sql: &str) -> Result<(), DbErr> {
+    manager.get_connection().execute_unprepared(sql).await?;
+    Ok(())
 }
 
 pub async fn run(db: &DatabaseConnection) -> Result<(), DbErr> {

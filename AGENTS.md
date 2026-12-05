@@ -45,7 +45,8 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
   applied at startup by `Migrator` and tracked in `seaql_migrations`. Add one
   as a module next to `mod.rs` and append it to `Migrator::migrations()`; never
   edit one that has shipped. `m001`–`m026` are the former SQL migrations and
-  keep their old ids as names. `legacy.rs` moves a database still on the old
+  keep their old ids as names; a migration that is plain SQL is one
+  `sql_migration!("name", r#"..."#);` call (macro in `migration/mod.rs`). `legacy.rs` moves a database still on the old
   `schema_migrations` ledger onto `seaql_migrations` once and drops the old
   table. When every deployed database has started on this version, delete
   `legacy.rs` and the `legacy::adopt` call. After adding a migration, regenerate

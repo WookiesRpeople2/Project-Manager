@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "007_sprints",
+    r#"
 CREATE TABLE IF NOT EXISTS sprints (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -36,20 +36,5 @@ CREATE INDEX IF NOT EXISTS idx_sprint_objectives_sprint
 
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sprint_id UUID REFERENCES sprints(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_sprint ON tasks(sprint_id);
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "007_sprints"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

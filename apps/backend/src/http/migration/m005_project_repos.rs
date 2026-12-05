@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "005_project_repos",
+    r#"
 CREATE TABLE IF NOT EXISTS project_repos (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -103,20 +103,5 @@ CREATE INDEX IF NOT EXISTS idx_commits_repo ON commits(repo_id, committed_at DES
 ALTER TABLE projects DROP COLUMN IF EXISTS github_repo;
 ALTER TABLE projects DROP COLUMN IF EXISTS github_token;
 ALTER TABLE projects DROP COLUMN IF EXISTS local_git_path;
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "005_project_repos"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

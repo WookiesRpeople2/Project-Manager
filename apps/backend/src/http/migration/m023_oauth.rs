@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "023_oauth",
+    r#"
 CREATE TABLE IF NOT EXISTS oauth_clients (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -37,20 +37,5 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
 
 CREATE INDEX IF NOT EXISTS oauth_grants_user_idx ON oauth_grants (user_id);
 CREATE INDEX IF NOT EXISTS oauth_grants_previous_refresh_idx ON oauth_grants (previous_refresh_token_hash);
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "023_oauth"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);

@@ -1,6 +1,6 @@
-use sea_orm_migration::prelude::*;
-
-pub const SQL: &str = r#"
+sql_migration!(
+    "006_task_features",
+    r#"
 CREATE TABLE IF NOT EXISTS task_features (
     task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     feature_id UUID NOT NULL REFERENCES features(id) ON DELETE CASCADE,
@@ -23,20 +23,5 @@ BEGIN
         ALTER TABLE tasks DROP COLUMN feature_id;
     END IF;
 END $$;
-"#;
-
-pub struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "006_task_features"
-    }
-}
-
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.get_connection().execute_unprepared(SQL).await?;
-        Ok(())
-    }
-}
+"#
+);
