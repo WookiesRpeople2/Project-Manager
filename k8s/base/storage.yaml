@@ -10,7 +10,7 @@ metadata:
 spec:
   image: rustfs/rustfs:1.0.0
   credsSecret:
-    name: pm-storage-credentials
+      name: project-manager-secrets
   pools:
     - name: pool-0
       servers: 1
@@ -26,7 +26,7 @@ spec:
           cpu: 50m
           memory: 128Mi
         limits:
-          memory: 256Mi
+          memory: 128Mi
   buckets:
     - name: project-manager
       deletionPolicy: Retain
