@@ -19,7 +19,7 @@ metadata:
     app.kubernetes.io/name: postgres
     app.kubernetes.io/component: database
   annotations:
-    kustomize.toolkit.fluxcd.io/force: enabled
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   replicas: 1
   strategy:

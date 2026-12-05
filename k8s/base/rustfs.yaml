@@ -19,7 +19,7 @@ metadata:
     app.kubernetes.io/name: rustfs
     app.kubernetes.io/component: object-storage
   annotations:
-    kustomize.toolkit.fluxcd.io/force: enabled
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   replicas: 1
   strategy:
