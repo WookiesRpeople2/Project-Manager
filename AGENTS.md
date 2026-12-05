@@ -44,19 +44,15 @@ Run `pnpm check` from the repository root to check formatting, lint, types, and 
 - Migrations are SeaORM migrations in `apps/backend/src/http/migration`,
   applied at startup by `Migrator` and tracked in `seaql_migrations`. Add one
   as a module next to `mod.rs` and append it to `Migrator::migrations()`; never
-  edit one that has shipped. `m001`–`m026` are the former SQL migrations and
-  keep their old ids as names; a migration that is plain SQL is one
-  `sql_migration!("name", r#"..."#);` call (macro in `migration/mod.rs`). `legacy.rs` moves a database still on the old
-  `schema_migrations` ledger onto `seaql_migrations` once and drops the old
-  table. When every deployed database has started on this version, delete
-  `legacy.rs` and the `legacy::adopt` call. After adding a migration, regenerate
-  the entities against a migrated
+  edit one that has shipped. A migration that is plain SQL is one
+  `sql_migration!("name", r#"..."#);` call (the macro is in `migration/mod.rs`).
+  After adding a migration, regenerate the entities against a migrated
   database with `sea-orm-cli generate entity -u $DATABASE_URL -o
   apps/backend/src/http/entities --with-serde none --ignore-tables
-  seaql_migrations,schema_migrations` (sea-orm-cli needs the `sqlx-postgres`
-  feature). Then point vocabulary columns back at their enums in
-  `http/vocabulary.rs`, `tasks.spec` at `TaskSpec`, and restore the helpers at
-  the end of `entities/mod.rs`.
+  seaql_migrations` (sea-orm-cli needs the `sqlx-postgres` feature). Then
+  point vocabulary columns back at their enums in `http/vocabulary.rs`,
+  `tasks.spec` at `TaskSpec`, and restore the helpers at the end of
+  `entities/mod.rs`.
 - Postgres tests are `#[ignore]`d; run them with
   `DATABASE_URL=… cargo test --workspace -- --include-ignored`.
 - Return `ApiResult` from HTTP handlers. `?` turns an `AppError` into `ApiError`,
