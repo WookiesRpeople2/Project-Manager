@@ -71,13 +71,11 @@ impl DiscordBot {
     pub fn from_env() -> Option<Self> {
         let token = env::optional("DISCORD_BOT_TOKEN")?;
         let client_id = env::optional("DISCORD_CLIENT_ID")?;
-        let interactions_key = env::optional("DISCORD_INTERACTIONS_PUBLIC_KEY").and_then(|value| {
+        let interactions_key = env::optional("INTEGRATIONS_ENCRYPTION_KEY").and_then(|value| {
             match hex::decode(value).ok().and_then(|key| key.try_into().ok()) {
                 Some(key) => Some(key),
                 None => {
-                    tracing::warn!(
-                        "DISCORD_INTERACTIONS_PUBLIC_KEY must contain a 32-byte hex key"
-                    );
+                    tracing::warn!("INTEGRATIONS_ENCRYPTION_KEY must contain a 32-byte hex key");
                     None
                 }
             }

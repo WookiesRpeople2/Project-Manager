@@ -128,7 +128,7 @@ The OAuth endpoints that clients discover automatically:
 ### Discord task commands
 
 To enable slash commands, configure `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`,
-and `DISCORD_INTERACTIONS_PUBLIC_KEY` with the values from the Discord application.
+and `INTERACTIONS_ENCRYPTION_KEY` with the values from the Discord application.
 In the Discord Developer Portal, set the Interactions Endpoint URL to
 `https://<your-app-host>/api/discord/interactions`.
 On startup, the backend replaces the application’s global commands with `/task` and `/help`.
