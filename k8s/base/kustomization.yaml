@@ -3,6 +3,8 @@ kind: Kustomization
 resources:
   - postgres.yaml
   - rustfs.yaml
+  - database.yaml
+  - storage.yaml
   - backend.yaml
   - frontend.yaml
   - ingress.yaml

@@ -1,0 +1,32 @@
+apiVersion: rustfs.com/v1alpha1
+kind: Tenant
+metadata:
+  name: pm-storage
+  labels:
+    app.kubernetes.io/name: pm-storage
+    app.kubernetes.io/component: object-storage
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  image: rustfs/rustfs:1.0.0
+  credsSecret:
+    name: pm-storage-credentials
+  pools:
+    - name: pool-0
+      servers: 1
+      persistence:
+        volumesPerServer: 1
+        volumeClaimTemplate:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 20Gi
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 256Mi
+  buckets:
+    - name: project-manager
+      deletionPolicy: Retain
