@@ -8,7 +8,7 @@ metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
-  image: rustfs/rustfs:1.0.0
+  image: rustfs/rustfs:1.0.7
   credsSecret:
       name: pm-storage-credentials
   pools:
