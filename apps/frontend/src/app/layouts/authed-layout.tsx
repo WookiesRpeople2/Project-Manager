@@ -7,7 +7,7 @@ import {
   useNavigate,
   type LinkProps,
 } from '@tanstack/react-router'
-import { LogOut, PlugZap } from 'lucide-react'
+import { CircleUser, LogOut } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 
 import { accountQueries, projectQueries } from '@/shared/api'
@@ -145,8 +145,8 @@ export const AuthedLayout = () => {
               {user.name}
             </div>
             <DropdownMenuItem render={<Link to="/account" />}>
-              <PlugZap aria-hidden="true" />
-              Connected apps
+              <CircleUser aria-hidden="true" />
+              Account
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => void signOut()}>
               <LogOut aria-hidden="true" />
