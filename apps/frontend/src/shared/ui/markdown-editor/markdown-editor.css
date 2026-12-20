@@ -1,0 +1,70 @@
+.markdown-editor {
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  transition: border-color 100ms;
+}
+
+.markdown-editor:focus-within {
+  border-color: var(--ring);
+}
+
+.markdown-editor .milkdown {
+  --crepe-color-background: var(--background);
+  --crepe-color-on-background: var(--foreground);
+  --crepe-color-surface: var(--popover);
+  --crepe-color-surface-low: var(--secondary);
+  --crepe-color-on-surface: var(--foreground);
+  --crepe-color-on-surface-variant: var(--muted-foreground);
+  --crepe-color-outline: var(--muted-foreground);
+  --crepe-color-primary: var(--brand);
+  --crepe-color-secondary: var(--secondary);
+  --crepe-color-on-secondary: var(--foreground);
+  --crepe-color-inverse: var(--foreground);
+  --crepe-color-on-inverse: var(--background);
+  --crepe-color-inline-code: var(--foreground);
+  --crepe-color-error: var(--destructive);
+  --crepe-color-hover: var(--secondary);
+  --crepe-color-selected: var(--border-strong);
+  --crepe-color-inline-area: var(--border);
+  --crepe-base-font-size: 0.95rem;
+  --crepe-font-title: var(--font-sans);
+  --crepe-font-default: var(--font-sans);
+  --crepe-font-code: var(--font-mono);
+  --crepe-shadow-1: 0 0 0 1px var(--border-strong), 0 8px 24px rgba(0, 0, 0, 0.5);
+  --crepe-shadow-2: var(--crepe-shadow-1);
+  border-radius: inherit;
+  font-weight: 400;
+}
+
+.markdown-editor .milkdown .ProseMirror {
+  min-height: 11rem;
+  padding: 0.55rem 0.8rem;
+}
+
+.markdown-editor .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0.8em;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.markdown-editor .milkdown .ProseMirror > :first-child,
+.markdown-editor .milkdown .ProseMirror > .prosemirror-virtual-cursor:first-child + * {
+  margin-top: 0;
+}
+
+.markdown-editor .milkdown .ProseMirror h1 {
+  font-size: 1.6em;
+}
+
+.markdown-editor .milkdown .ProseMirror h2 {
+  font-size: 1.35em;
+}
+
+.markdown-editor .milkdown .ProseMirror h3 {
+  font-size: 1.15em;
+}
+
+.markdown-editor .milkdown .ProseMirror :is(h4, h5, h6) {
+  font-size: 1em;
+}
