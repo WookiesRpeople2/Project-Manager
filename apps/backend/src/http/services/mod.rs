@@ -4,3 +4,4 @@ pub mod notifications;
 pub mod projects;
 pub mod sprints;
 pub mod tasks;
+pub mod watchers;

@@ -66,6 +66,15 @@ impl TaskRepository for TaskRepositoryFixture {
         unreachable!("unexpected lookup or mutation")
     }
 
+    async fn changed(
+        &self,
+        _actor: Uuid,
+        _before: Option<&Task>,
+        _after: Option<&Task>,
+    ) -> AppResult<()> {
+        Ok(())
+    }
+
     async fn projects(&self, _user_id: Uuid, _query: String) -> AppResult<Vec<(Uuid, String)>> {
         unreachable!("unexpected lookup or mutation")
     }

@@ -45,6 +45,10 @@ pub enum Relation {
     TaskComments,
     #[sea_orm(has_many = "super::tasks::Entity")]
     Tasks,
+    #[sea_orm(has_many = "super::task_notifications::Entity")]
+    TaskNotifications,
+    #[sea_orm(has_many = "super::task_watchers::Entity")]
+    TaskWatchers,
 }
 
 impl Related<super::oauth_authorization_codes::Entity> for Entity {
@@ -83,6 +87,18 @@ impl Related<super::projects::Entity> for Entity {
     }
     fn via() -> Option<RelationDef> {
         Some(super::project_members::Relation::Users.def().rev())
+    }
+}
+
+impl Related<super::task_notifications::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskNotifications.def()
+    }
+}
+
+impl Related<super::task_watchers::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskWatchers.def()
     }
 }
 

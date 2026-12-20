@@ -23,6 +23,8 @@ pub mod task_commits;
 pub mod task_documents;
 pub mod task_features;
 pub mod task_mockups;
+pub mod task_notifications;
+pub mod task_watchers;
 pub mod tasks;
 pub mod users;
 

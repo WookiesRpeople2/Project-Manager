@@ -9,8 +9,8 @@ use crate::http::{
     entities::{task_comments, users},
     error::AppError,
     events::ProjectEvent,
-    models::{CreateCommentRequest, OkResponse, TaskComment},
-    services::tasks::find_task,
+    models::{CreateCommentRequest, OkResponse, Task, TaskComment},
+    services::{tasks::find_task, watchers},
     state::AppState,
     vocabulary::MemberRole,
     ApiResult, Json,
@@ -55,7 +55,7 @@ pub async fn create_comment(
     Json(body): Json<CreateCommentRequest>,
 ) -> ApiResult<Json<TaskComment>> {
     require_member(&state, project_id, user.id).await?;
-    find_task(&state.db, project_id, task_id).await?;
+    let task = Task::from(find_task(&state.db, project_id, task_id).await?);
     let text = body.body.trim();
     if !(1..=MAX_COMMENT_LENGTH).contains(&text.chars().count()) {
         return Err(AppError::BadRequest("comment must be 1 to 10000 characters".into()).into());
@@ -69,6 +69,9 @@ pub async fn create_comment(
     }
     .insert(&state.db)
     .await?;
+    if let Err(error) = watchers::commented(&state.db, &task, user.id, text).await {
+        tracing::error!("telling task watchers failed: {error}");
+    }
     let comment = TaskComment::from((comment, author));
     state.events.broadcast(
         project_id,

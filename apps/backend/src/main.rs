@@ -7,18 +7,23 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use project_manager::{
     app,
-    discord::{self, client::DiscordBot, DiscordChannel},
+    discord::{self, client::DiscordBot, task_updates::DiscordTaskUpdates, DiscordChannel},
     email::{
         alerts::{self as email_alerts, EmailChannel},
         client::EmailClient,
+        task_updates::EmailTaskUpdates,
     },
     http::{
         events::ProjectEvents,
         migration,
         platform::{env, files::ObjectStore, secret_box::SecretBox},
         services::{
-            alert_settings::AlertSettings, features::Features, projects::Projects,
-            sprints::Sprints, tasks::Tasks,
+            alert_settings::AlertSettings,
+            features::Features,
+            projects::Projects,
+            sprints::Sprints,
+            tasks::Tasks,
+            watchers::{self, TaskUpdateChannel},
         },
         state::AppState,
     },
@@ -87,6 +92,15 @@ async fn main() -> anyhow::Result<()> {
             origin.clone(),
         );
     }
+
+    let mut channels: Vec<Box<dyn TaskUpdateChannel>> = Vec::new();
+    if let Some(email) = email.clone() {
+        channels.push(Box::new(EmailTaskUpdates::new(email, origin.clone())));
+    }
+    if let Some(bot) = discord.clone() {
+        channels.push(Box::new(DiscordTaskUpdates::new(bot, origin.clone())));
+    }
+    watchers::spawn(db.clone(), channels);
 
     let events = ProjectEvents::default();
     let tasks = Tasks::new(db.clone(), events.clone());

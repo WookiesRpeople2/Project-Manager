@@ -40,6 +40,8 @@ pub enum Relation {
     Sprints,
     #[sea_orm(has_many = "super::tasks::Entity")]
     Tasks,
+    #[sea_orm(has_many = "super::task_notifications::Entity")]
+    TaskNotifications,
 }
 
 impl Related<super::board_columns::Entity> for Entity {
@@ -120,6 +122,12 @@ impl Related<super::users::Entity> for Entity {
     }
     fn via() -> Option<RelationDef> {
         Some(super::project_members::Relation::Projects.def().rev())
+    }
+}
+
+impl Related<super::task_notifications::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskNotifications.def()
     }
 }
 
