@@ -73,3 +73,7 @@ pub fn board_url(frontend_origin: &str, project_id: uuid::Uuid) -> String {
         project_id
     )
 }
+
+pub fn task_url(frontend_origin: &str, project_id: uuid::Uuid, task_id: uuid::Uuid) -> String {
+    format!("{}?task={task_id}", board_url(frontend_origin, project_id))
+}

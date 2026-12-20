@@ -17,12 +17,13 @@ const route = getRouteApi('/_authed/projects/$projectId/')
 
 export const BoardPage = () => {
   const { projectId } = route.useParams()
+  const { task: selectedId } = route.useSearch()
+  const navigate = route.useNavigate()
   const { data: board } = useSuspenseQuery(projectQueries.board(projectId))
   const { data: sprints } = useSuspenseQuery(sprintQueries.list(projectId))
   const { data: commitCounts } = useSuspenseQuery(projectQueries.commitCounts(projectId))
   const { feedback, report } = useFeedback()
   const [filter, setFilter] = useState(NO_FILTER)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const moveTask = useMoveTask(projectId, report.failure)
 
   useBoardEvents(projectId)
@@ -62,19 +63,19 @@ export const BoardPage = () => {
                 handlers,
               )
             }
-            onOpenTask={({ id }) => setSelectedId(id)}
+            onOpenTask={({ id }) => void navigate({ search: { task: id } })}
           />
-          {selected && (
-            <EditTaskDrawer
-              key={selected.id}
-              projectId={projectId}
-              task={selected}
-              features={board.features}
-              members={board.members}
-              onClose={() => setSelectedId(null)}
-            />
-          )}
         </>
+      )}
+      {selected && (
+        <EditTaskDrawer
+          key={selected.id}
+          projectId={projectId}
+          task={selected}
+          features={board.features}
+          members={board.members}
+          onClose={() => void navigate({ search: {}, replace: true })}
+        />
       )}
     </div>
   )
