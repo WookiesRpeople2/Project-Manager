@@ -81,6 +81,7 @@ models!(
     StartOAuthResponse,
     SyncCommitsResponse,
     Task,
+    TaskComment,
     TaskCommitCount,
     TaskMockup,
     User,

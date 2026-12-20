@@ -1,0 +1,111 @@
+use axum::extract::{Path, State};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, ModelTrait, QueryFilter, QueryOrder, Set,
+};
+use uuid::Uuid;
+
+use crate::http::{
+    auth::{require_member, AuthUser},
+    entities::{task_comments, users},
+    error::AppError,
+    events::ProjectEvent,
+    models::{CreateCommentRequest, OkResponse, TaskComment},
+    services::tasks::find_task,
+    state::AppState,
+    vocabulary::MemberRole,
+    ApiResult, Json,
+};
+
+const MAX_COMMENT_LENGTH: usize = 10_000;
+
+#[utoipa::path(
+    get,
+    path = "/api/projects/{project_id}/tasks/{task_id}/comments",
+    tag = "comments"
+)]
+pub async fn list_comments(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((project_id, task_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Vec<TaskComment>>> {
+    require_member(&state, project_id, user.id).await?;
+    find_task(&state.db, project_id, task_id).await?;
+    let comments = task_comments::Entity::find()
+        .find_also_related(users::Entity)
+        .filter(task_comments::Column::TaskId.eq(task_id))
+        .order_by_asc(task_comments::Column::CreatedAt)
+        .order_by_asc(task_comments::Column::Id)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(TaskComment::from)
+        .collect();
+    Ok(Json(comments))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/projects/{project_id}/tasks/{task_id}/comments",
+    tag = "comments"
+)]
+pub async fn create_comment(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((project_id, task_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<CreateCommentRequest>,
+) -> ApiResult<Json<TaskComment>> {
+    require_member(&state, project_id, user.id).await?;
+    find_task(&state.db, project_id, task_id).await?;
+    let text = body.body.trim();
+    if !(1..=MAX_COMMENT_LENGTH).contains(&text.chars().count()) {
+        return Err(AppError::BadRequest("comment must be 1 to 10000 characters".into()).into());
+    }
+    let author = users::Entity::find_by_id(user.id).one(&state.db).await?;
+    let comment = task_comments::ActiveModel {
+        task_id: Set(task_id),
+        author_id: Set(Some(user.id)),
+        body: Set(text.to_owned()),
+        ..Default::default()
+    }
+    .insert(&state.db)
+    .await?;
+    let comment = TaskComment::from((comment, author));
+    state.events.broadcast(
+        project_id,
+        ProjectEvent::CommentCreated {
+            comment: comment.clone(),
+        },
+    );
+    Ok(Json(comment))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/projects/{project_id}/tasks/{task_id}/comments/{comment_id}",
+    tag = "comments"
+)]
+pub async fn delete_comment(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((project_id, task_id, comment_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<OkResponse>> {
+    let role = require_member(&state, project_id, user.id).await?;
+    find_task(&state.db, project_id, task_id).await?;
+    let comment = task_comments::Entity::find_by_id(comment_id)
+        .filter(task_comments::Column::TaskId.eq(task_id))
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if comment.author_id != Some(user.id) && role != MemberRole::Owner {
+        return Err(AppError::Forbidden.into());
+    }
+    comment.delete(&state.db).await?;
+    state.events.broadcast(
+        project_id,
+        ProjectEvent::CommentDeleted {
+            task_id,
+            comment_id,
+        },
+    );
+    Ok(Json(OkResponse { ok: true }))
+}

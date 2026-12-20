@@ -53,6 +53,8 @@ pub enum Relation {
         on_delete = "SetNull"
     )]
     Sprints,
+    #[sea_orm(has_many = "super::task_comments::Entity")]
+    TaskComments,
     #[sea_orm(has_many = "super::task_commits::Entity")]
     TaskCommits,
     #[sea_orm(has_many = "super::task_documents::Entity")]
@@ -86,6 +88,12 @@ impl Related<super::projects::Entity> for Entity {
 impl Related<super::sprints::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Sprints.def()
+    }
+}
+
+impl Related<super::task_comments::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskComments.def()
     }
 }
 
