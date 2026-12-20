@@ -48,7 +48,41 @@ pub async fn user(db: &DatabaseConnection, name: &str) -> Uuid {
 }
 
 pub fn offline_state(oauth: OAuth) -> AppState {
-    let db = DatabaseConnection::default();
+    state(DatabaseConnection::default(), oauth)
+}
+
+pub async fn call(
+    db: &DatabaseConnection,
+    user: Uuid,
+    method: &str,
+    path: &str,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request},
+    };
+    use project_manager::{app, http::auth::create_token};
+    use tower::ServiceExt;
+
+    let token = create_token(user, JWT_SECRET).unwrap();
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app::router(state(db.clone(), oauth()))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+pub fn state(db: DatabaseConnection, oauth: OAuth) -> AppState {
     AppState {
         tasks: Tasks::new(db.clone(), Default::default()),
         events: Default::default(),

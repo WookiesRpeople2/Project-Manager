@@ -283,6 +283,12 @@ pub struct ConsumeMagicLinkRequest {
     pub token: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct DeleteAccountRequest {
+    /// The account's own email, typed as confirmation.
+    pub email: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AuthResponse {
     pub token: String,

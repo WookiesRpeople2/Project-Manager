@@ -1,9 +1,11 @@
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { $api, projectQueries } from '@/shared/api'
+import { $api, accountQueries, projectQueries, type ProjectMember } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
+import { useConfirm } from '@/shared/ui/confirm'
 import { useAppForm } from '@/shared/ui/form'
 import { Panel } from '@/shared/ui/panel'
 
@@ -16,6 +18,8 @@ interface Props {
 
 export const Members = ({ projectId, report }: Props) => {
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
+  const { data: user } = useSuspenseQuery(accountQueries.currentUser())
   const { data: members } = useSuspenseQuery(projectQueries.members(projectId))
   const add = $api.useMutation('post', '/api/projects/{project_id}/members', {
     onSuccess: () =>
@@ -38,6 +42,22 @@ export const Members = ({ projectId, report }: Props) => {
     },
   })
 
+  const isOwner = members.some(({ user_id, role }) => user_id === user.id && role === 'owner')
+
+  const makeOwner = async ({ name, email }: ProjectMember) => {
+    const isConfirmed = await confirm({
+      title: `Make ${name} an owner?`,
+      description: 'Owners can change every project setting and manage members.',
+      action: 'Make owner',
+    })
+    if (!isConfirmed) return
+    report.clear()
+    add.mutate(
+      { params: { path: { project_id: projectId } }, body: { email, role: 'owner' } },
+      { onError: report.failure },
+    )
+  }
+
   return (
     <Panel className="gap-3">
       <h2 className="text-base font-semibold">Members</h2>
@@ -51,7 +71,20 @@ export const Members = ({ projectId, report }: Props) => {
               <strong>{member.name}</strong>
               <p className="text-sm text-muted-foreground">{member.email}</p>
             </div>
-            <Badge>{member.role}</Badge>
+            <div className="flex items-center gap-2">
+              {isOwner && member.role !== 'owner' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={add.isPending}
+                  aria-label={`Make ${member.name} an owner`}
+                  onClick={() => void makeOwner(member)}
+                >
+                  Make owner
+                </Button>
+              )}
+              <Badge>{member.role}</Badge>
+            </div>
           </li>
         ))}
       </ul>

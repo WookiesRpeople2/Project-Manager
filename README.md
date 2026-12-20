@@ -99,7 +99,7 @@ MCP clients sign in with OAuth, as the [MCP authorization spec](https://modelcon
 
 The client opens a Project Manager page that asks you to sign in and approve access. Access tokens last one hour and refresh automatically for 30 days.
 
-To see or revoke the apps you connected, open the account menu and choose **Connected apps**. Revoking an app ends its access at once.
+To see or revoke the apps you connected, open the account menu, choose **Account**, and find **Connected apps**. Revoking an app ends its access at once.
 
 The OAuth endpoints that clients discover automatically:
 

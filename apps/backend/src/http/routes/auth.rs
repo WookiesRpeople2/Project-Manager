@@ -11,10 +11,12 @@ use crate::http::{
     entities::users,
     error::AppError,
     models::{
-        AuthResponse, ConsumeMagicLinkRequest, LoginRequest, MagicLinkRequest, OkResponse,
-        RegisterRequest, RegisterResponse, ResendVerificationRequest, User, VerifyEmailRequest,
+        AuthResponse, ConsumeMagicLinkRequest, DeleteAccountRequest, LoginRequest,
+        MagicLinkRequest, OkResponse, RegisterRequest, RegisterResponse, ResendVerificationRequest,
+        User, VerifyEmailRequest,
     },
     platform::tokens::{hash_token, new_verify_token},
+    services::accounts,
 };
 use crate::{
     http::auth::{create_token, hash_password, verify_password, AuthUser},
@@ -255,4 +257,18 @@ pub async fn current_user(State(state): State<AppState>, user: AuthUser) -> ApiR
         .await?
         .ok_or(AppError::Unauthorized)?;
     Ok(Json(user.into()))
+}
+
+#[utoipa::path(delete, path = "/api/auth/me", tag = "auth")]
+pub async fn delete_current_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<DeleteAccountRequest>,
+) -> ApiResult<Json<OkResponse>> {
+    for project_id in accounts::delete_account(&state.db, user.id, &body.email).await? {
+        if let Err(error) = state.store.delete_project(project_id).await {
+            tracing::error!("files of deleted project {project_id} remain: {error}");
+        }
+    }
+    Ok(Json(OkResponse { ok: true }))
 }
