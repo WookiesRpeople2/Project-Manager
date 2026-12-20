@@ -99,6 +99,7 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
             <Link
               to="/projects/$projectId/documents"
               params={{ projectId }}
+              search={{ doc: document.id }}
               className="min-w-0 flex-1 hover:underline"
             >
               {pinnedName(document)}

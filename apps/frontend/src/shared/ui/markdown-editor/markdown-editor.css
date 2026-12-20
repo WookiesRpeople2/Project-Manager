@@ -68,3 +68,59 @@
 .markdown-editor .milkdown .ProseMirror :is(h4, h5, h6) {
   font-size: 1em;
 }
+
+.markdown-page {
+  border: none;
+}
+
+.markdown-page .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-base-font-size: 1.02rem;
+}
+
+.markdown-page .milkdown .ProseMirror {
+  min-height: 50vh;
+  padding: 0 0 6rem;
+}
+
+.markdown-page .milkdown .ProseMirror p {
+  line-height: 1.65;
+}
+
+.markdown-page .milkdown .ProseMirror h1 {
+  font-size: 1.75em;
+}
+
+.markdown-page .milkdown .ProseMirror h2 {
+  font-size: 1.4em;
+}
+
+.markdown-page .milkdown .milkdown-slash-menu {
+  border-radius: var(--radius);
+}
+
+.markdown-page .milkdown .milkdown-slash-menu .menu-groups {
+  max-height: 20rem;
+}
+
+.markdown-page .milkdown .milkdown-slash-menu .menu-groups .menu-group li {
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius);
+}
+
+.markdown-page .milkdown .milkdown-slash-menu .menu-groups .menu-group li svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.markdown-page .milkdown .milkdown-slash-menu .menu-groups .menu-group h6 {
+  padding: 0.6rem;
+  font-size: 0.72rem;
+}
+
+@media (min-width: 721px) {
+  .markdown-page .milkdown .ProseMirror {
+    padding-left: 5.25rem;
+  }
+}
