@@ -10,7 +10,7 @@ import { TextDocument } from './text-document'
 export interface DocumentViewerProps {
   projectId: string
   document: Document
-  startsEditing: boolean
+  isNew: boolean
   isFullscreen: boolean
   report: FeedbackReport
   onToggleFullscreen: () => void
