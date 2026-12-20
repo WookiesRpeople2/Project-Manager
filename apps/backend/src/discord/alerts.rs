@@ -3,11 +3,12 @@ use std::future::Future;
 use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
+use super::client::DiscordEmbed;
 use crate::http::{
     models::{SprintEndingEvent, StalledTaskEvent},
     services::notifications::{
-        board_url, claim, due_events_sql, stalled_task_age, POLL_INTERVAL, SPRINTS_ENDING_TOMORROW,
-        STALLED_TASKS,
+        board_url, claim, due_events_sql, stalled_task_age, task_url, POLL_INTERVAL,
+        SPRINTS_ENDING_TOMORROW, STALLED_TASKS,
     },
     vocabulary::DiscordTargetKind,
 };
@@ -39,6 +40,8 @@ pub trait DiscordNotificationRepository: Send + Sync {
     async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool>;
 }
 
+const SPRINT_ENDING_COLOR: u32 = 0x3ddc97;
+const STALLED_TASK_COLOR: u32 = 0xffb020;
 const DESTINATION: &str = "d.id AS destination_id, d.kind AS target_kind, d.channel_id, d.user_id";
 const DESTINATIONS: &str = "JOIN project_discord_destinations d ON d.project_id = p.id";
 
@@ -83,7 +86,7 @@ pub trait DiscordDelivery: Sync {
         user_id: Option<&str>,
     ) -> impl Future<Output = Option<String>> + Send;
 
-    fn send(&self, channel_id: &str, content: String) -> impl Future<Output = ()> + Send;
+    fn send(&self, channel_id: &str, embed: DiscordEmbed) -> impl Future<Output = ()> + Send;
 }
 
 pub fn spawn(
@@ -139,12 +142,14 @@ pub async fn dispatch_sprint_reminders(
             continue;
         }
 
-        let board_url = board_url(frontend_origin, event.project_id);
-        let content = format!(
-            "**{}** in **{}** ends tomorrow ({}).\n{}",
-            event.sprint_name, event.project_name, event.ends_on, board_url
-        );
-        delivery.send(&destination, content).await;
+        let embed = DiscordEmbed::new(
+            &format!("{} ends tomorrow", event.sprint_name),
+            board_url(frontend_origin, event.project_id),
+            SPRINT_ENDING_COLOR,
+        )
+        .field("Project", &event.project_name)
+        .field("Ends on", &event.ends_on.to_string());
+        delivery.send(&destination, embed).await;
     }
     Ok(())
 }
@@ -179,19 +184,18 @@ pub async fn dispatch_stalled_tasks(
             continue;
         }
 
-        let age_days = stalled_task_age(&event);
-        let board_url = board_url(frontend_origin, event.project_id);
-        let content = format!(
-            "**TASK-{}** ({}) has sat in **{}** for {} days.\nAssignee: {}\nProject: {}\n{}",
-            event.task_number,
-            event.title,
-            event.column_name,
-            age_days,
-            event.assignee_name,
-            event.project_name,
-            board_url
-        );
-        delivery.send(&destination, content).await;
+        let embed = DiscordEmbed::new(
+            &format!("TASK-{} · {}", event.task_number, event.title),
+            task_url(frontend_origin, event.project_id, event.task_id),
+            STALLED_TASK_COLOR,
+        )
+        .field(
+            "Stalled for",
+            &format!("{} days in {}", stalled_task_age(&event), event.column_name),
+        )
+        .field("Assignee", &event.assignee_name)
+        .field("Project", &event.project_name);
+        delivery.send(&destination, embed).await;
     }
     Ok(())
 }
