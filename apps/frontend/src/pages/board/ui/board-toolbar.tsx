@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { Feature, ProjectMember } from '@/shared/api'
+import { useCanEdit, type Feature, type ProjectMember } from '@/shared/api'
 import { initials } from '@/shared/lib/initials'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { OptionSelect } from '@/shared/ui/option-select'
@@ -29,6 +29,7 @@ export const BoardToolbar = ({
   onFilterChange,
   report,
 }: Props) => {
+  const canEdit = useCanEdit(projectId)
   const [isAddingFeature, setIsAddingFeature] = useState(false)
   const overflow = features.slice(VISIBLE_FEATURES)
   const filterFeature = (feature: string) => onFilterChange({ ...filter, feature })
@@ -54,15 +55,17 @@ export const BoardToolbar = ({
                   ]}
                 />
               )}
-              <button
-                type="button"
-                aria-label="New feature"
-                aria-expanded={isAddingFeature}
-                className="rounded-sm px-[0.65rem] py-[0.32rem] text-[0.8rem] leading-[1.2] font-semibold text-muted-foreground hover:bg-white/4 hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground"
-                onClick={() => setIsAddingFeature((isOpen) => !isOpen)}
-              >
-                +
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  aria-label="New feature"
+                  aria-expanded={isAddingFeature}
+                  className="rounded-sm px-[0.65rem] py-[0.32rem] text-[0.8rem] leading-[1.2] font-semibold text-muted-foreground hover:bg-white/4 hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground"
+                  onClick={() => setIsAddingFeature((isOpen) => !isOpen)}
+                >
+                  +
+                </button>
+              )}
             </>
           }
         >

@@ -29,10 +29,10 @@ pub async fn ws_handler(
 ) -> ApiResult<impl IntoResponse> {
     let claims = decode_token(&q.token, &state.jwt_secret)?;
     require_member(&state, project_id, claims.sub).await?;
-    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state, project_id)))
+    Ok(ws.on_upgrade(move |socket| handle_socket(socket, state, project_id, claims.sub)))
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, project_id: Uuid) {
+async fn handle_socket(socket: WebSocket, state: AppState, project_id: Uuid, user_id: Uuid) {
     let (mut sender, mut receiver) = socket.split();
     let tx = state.events.project_sender(project_id);
     let mut rx = tx.subscribe();
@@ -45,8 +45,13 @@ async fn handle_socket(socket: WebSocket, state: AppState, project_id: Uuid) {
         },
     );
 
+    let removed = serde_json::to_string(&ProjectEvent::MemberRemoved { user_id }).ok();
     let mut send_task = tokio::spawn(async move {
         while let Ok(msg) = rx.recv().await {
+            // Membership is only checked on connect, so removal has to end the connection.
+            if Some(&msg) == removed.as_ref() {
+                break;
+            }
             if sender.send(Message::Text(msg.into())).await.is_err() {
                 break;
             }

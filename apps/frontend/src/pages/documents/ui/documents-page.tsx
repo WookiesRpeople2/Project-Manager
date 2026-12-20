@@ -3,7 +3,7 @@ import { getRouteApi } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { useEffect, useState } from 'react'
 
-import { documentQueries } from '@/shared/api'
+import { documentQueries, useCanEdit } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 
 import { DocumentViewer } from './document-viewer'
@@ -19,6 +19,7 @@ export const DocumentsPage = () => {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const { data: documents } = useSuspenseQuery(documentQueries.all(projectId))
   const { feedback, report } = useFeedback()
+  const canEdit = useCanEdit(projectId)
   const selected = documents.find(({ id }) => id === selectedId)
 
   useEffect(() => {
@@ -77,7 +78,9 @@ export const DocumentsPage = () => {
         >
           {selected === undefined ? (
             <p className="my-4 py-8 text-muted-foreground">
-              Create a doc to write, or upload a PDF / file.
+              {canEdit
+                ? 'Create a doc to write, or upload a PDF / file.'
+                : 'Select a document to read.'}
             </p>
           ) : (
             <DocumentViewer

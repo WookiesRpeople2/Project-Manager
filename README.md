@@ -122,7 +122,7 @@ The OAuth endpoints that clients discover automatically:
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — store PDFs, Markdown, READMEs; pin and preview in-app
-- **Multi-user** — invite members by email; shared realtime board
+- **Multi-user** — invite members by email as owners, members, or read-only viewers; shared realtime board
 - **MCP** — create projects, sprints, features, and tasks from agent clients through the Rust API
 
 ### Discord task commands

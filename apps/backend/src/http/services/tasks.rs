@@ -73,13 +73,20 @@ impl Tasks {
         Ok(())
     }
 
+    pub async fn check_editor(&self, user: Uuid, project: Uuid) -> AppResult<()> {
+        if !self.member_role(user, project).await?.can_edit() {
+            return Err(AppError::Forbidden);
+        }
+        Ok(())
+    }
+
     pub async fn create(
         &self,
         user: Uuid,
         project: Uuid,
         mut body: CreateTaskRequest,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         if body.title.trim().is_empty() {
             return Err(AppError::BadRequest("title required".into()));
         }
@@ -102,7 +109,7 @@ impl Tasks {
         id: Uuid,
         body: UpdateTaskRequest,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         let task = self.repository.update(project, id, body).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskUpdated { task: task.clone() });
@@ -117,7 +124,7 @@ impl Tasks {
         column: Uuid,
         position: Option<f64>,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         let task = self
             .repository
             .move_to_column(project, id, column, position)
@@ -128,7 +135,7 @@ impl Tasks {
     }
 
     pub async fn delete(&self, user: Uuid, project: Uuid, id: Uuid) -> AppResult<()> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         self.repository.delete(project, id).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskDeleted { task_id: id });

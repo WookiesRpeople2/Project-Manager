@@ -1,5 +1,5 @@
 import { ObjectiveList, useToggleObjective } from '@/entities/sprint'
-import type { SprintDetail, Task } from '@/shared/api'
+import { useCanEdit, type SprintDetail, type Task } from '@/shared/api'
 import { formatRange } from '@/shared/lib/date-range'
 import { pluralize } from '@/shared/lib/pluralize'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
@@ -16,6 +16,7 @@ interface Props {
 }
 
 export const SprintSummary = ({ projectId, sprint, tasks, isReadOnly, report }: Props) => {
+  const canEdit = useCanEdit(projectId)
   const toggle = useToggleObjective(projectId, report.failure)
   const taskCount = tasks.filter(({ sprint_id }) => sprint_id === sprint.id).length
 
@@ -41,7 +42,7 @@ export const SprintSummary = ({ projectId, sprint, tasks, isReadOnly, report }: 
         <ObjectiveList
           objectives={sprint.objectives}
           emptyText="No objectives."
-          onToggle={toggle}
+          onToggle={canEdit ? toggle : undefined}
         />
       </Panel>
       {!isReadOnly && (

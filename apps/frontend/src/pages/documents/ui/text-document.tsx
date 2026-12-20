@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-import { documentQueries, type DocumentAttachment } from '@/shared/api'
+import { documentQueries, useCanEdit, type DocumentAttachment } from '@/shared/api'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { useAppForm } from '@/shared/ui/form'
 import { Markdown } from '@/shared/ui/markdown'
@@ -26,6 +26,7 @@ interface Props extends DocumentViewerProps {
 export const TextDocument = ({ initialContent, ...props }: Props) => {
   const { projectId, document, startsEditing, report } = props
   const { data: attachments = [] } = useQuery(documentQueries.attachments(projectId, document.id))
+  const canEdit = useCanEdit(projectId)
   const { update } = useDocumentMutations()
   const attachmentMutations = useAttachmentMutations(projectId, document.id)
   const { state: saveState, track } = useSaveState()
@@ -133,7 +134,7 @@ export const TextDocument = ({ initialContent, ...props }: Props) => {
         onInsert={
           isEditing ? (attachment) => insert(attachmentMarkdown(projectId, attachment)) : undefined
         }
-        onRemove={(attachment) => void detach(attachment)}
+        onRemove={canEdit ? (attachment) => void detach(attachment) : undefined}
       />
       <form.AppField name="content">
         {(field) =>

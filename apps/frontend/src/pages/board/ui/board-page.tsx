@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 
 import { EditTaskDrawer } from '@/features/edit-task'
 import { TaskBoard, useMoveTask } from '@/features/task-board'
-import { projectQueries, sprintQueries } from '@/shared/api'
+import { projectQueries, sprintQueries, useCanEdit } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 
@@ -23,6 +23,7 @@ export const BoardPage = () => {
   const { feedback, report } = useFeedback()
   const [filter, setFilter] = useState(NO_FILTER)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const canEdit = useCanEdit(projectId)
   const moveTask = useMoveTask(projectId, report.failure)
 
   useBoardEvents(projectId)
@@ -53,14 +54,17 @@ export const BoardPage = () => {
             board={board}
             tasks={filterTasks(board.tasks, activeSprint.id, filter)}
             commitCounts={countsByTask}
-            onMove={(taskId, { columnId, position }, handlers) =>
-              moveTask.mutate(
-                {
-                  params: { path: { project_id: projectId, task_id: taskId } },
-                  body: { column_id: columnId, position },
-                },
-                handlers,
-              )
+            onMove={
+              canEdit
+                ? (taskId, { columnId, position }, handlers) =>
+                    moveTask.mutate(
+                      {
+                        params: { path: { project_id: projectId, task_id: taskId } },
+                        body: { column_id: columnId, position },
+                      },
+                      handlers,
+                    )
+                : undefined
             }
             onOpenTask={({ id }) => setSelectedId(id)}
           />

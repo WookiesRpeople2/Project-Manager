@@ -20,7 +20,7 @@ use crate::http::{
     vocabulary::{MemberRole, SprintStatus},
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -201,7 +201,7 @@ pub async fn update_sprint(
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateSprintRequest>,
 ) -> ApiResult<Json<SprintDetail>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let existing = load_detail(&state.db, project_id, sprint_id).await?;
     if existing.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
@@ -264,7 +264,7 @@ pub async fn delete_sprint(
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let tx = state.db.begin().await?;
     lock_schedule(&tx, project_id).await?;
     let status = lock_sprint_status(&tx, project_id, sprint_id).await?;
@@ -289,7 +289,7 @@ pub async fn start_sprint(
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SprintDetail>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let tx = state.db.begin().await?;
     let duration_days = lock_schedule(&tx, project_id).await?;
     let status = lock_sprint_status(&tx, project_id, sprint_id).await?;
@@ -346,7 +346,7 @@ pub async fn end_sprint(
     user: AuthUser,
     Path((project_id, sprint_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SprintDetail>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let tx = state.db.begin().await?;
     let duration_days = lock_schedule(&tx, project_id).await?;
     if lock_sprint_status(&tx, project_id, sprint_id).await? != SprintStatus::Active {
@@ -419,7 +419,7 @@ pub async fn update_objective(
     Path((project_id, sprint_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
     Json(body): Json<UpdateObjectiveRequest>,
 ) -> ApiResult<Json<SprintObjective>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed && body.title.is_some() {
         return Err(AppError::BadRequest("completed sprints are read-only".into()).into());
@@ -467,7 +467,7 @@ pub async fn delete_objective(
     user: AuthUser,
     Path((project_id, sprint_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let sprint = load_detail(&state.db, project_id, sprint_id).await?;
     if sprint.sprint.status == SprintStatus::Completed {
         return Err(AppError::BadRequest("completed sprints are read-only".into()).into());

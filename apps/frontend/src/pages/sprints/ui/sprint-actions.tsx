@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 
-import { $api, projectQueries, sprintQueries, type SprintDetail } from '@/shared/api'
+import { $api, projectQueries, sprintQueries, useCanEdit, type SprintDetail } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { ButtonLink } from '@/shared/ui/button-link'
@@ -16,6 +16,7 @@ interface Props {
 export const SprintActions = ({ projectId, sprint, report, onSelect }: Props) => {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const canEdit = useCanEdit(projectId)
   const init = { params: { path: { project_id: projectId, sprint_id: sprint.id } } }
   const refresh = () => queryClient.invalidateQueries(sprintQueries.list(projectId))
 
@@ -59,16 +60,17 @@ export const SprintActions = ({ projectId, sprint, report, onSelect }: Props) =>
       >
         Open tasks
       </ButtonLink>
-      {sprint.status === 'planned' && (
+      {canEdit && sprint.status === 'planned' && (
         <Button disabled={start.isPending} onClick={() => start.mutate(init)}>
           Start sprint
         </Button>
       )}
-      {sprint.status === 'active' ? (
+      {canEdit && sprint.status === 'active' && (
         <Button disabled={end.isPending} onClick={() => void confirmEnd()}>
           End sprint
         </Button>
-      ) : (
+      )}
+      {canEdit && sprint.status !== 'active' && (
         <Button variant="outline" disabled={remove.isPending} onClick={() => void confirmRemove()}>
           Delete
         </Button>

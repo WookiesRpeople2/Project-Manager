@@ -58,6 +58,8 @@ pub enum ProjectEvent {
     FolderDeleted { folder_id: Uuid },
     #[serde(rename = "folder.updated")]
     FolderUpdated { folder: DocFolder },
+    #[serde(rename = "member.removed")]
+    MemberRemoved { user_id: Uuid },
     #[serde(rename = "mockup.created")]
     MockupCreated { task_id: Uuid, mockup: TaskMockup },
     #[serde(rename = "mockup.deleted")]

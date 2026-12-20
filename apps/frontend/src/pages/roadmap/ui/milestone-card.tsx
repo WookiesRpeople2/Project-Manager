@@ -11,24 +11,26 @@ import { MilestoneHeading } from './milestone-heading'
 
 interface Props {
   item: RoadmapItem
+  canEdit: boolean
   sprintName: string | undefined
   editForm: ReactNode
   onEdit: () => void
   onRemove: () => void
 }
 
-export const MilestoneCard = ({ item, sprintName, editForm, onEdit, onRemove }: Props) => {
+export const MilestoneCard = ({ item, canEdit, sprintName, editForm, onEdit, onRemove }: Props) => {
   const isEditing = editForm !== null
+  const isDraggable = canEdit && !isEditing
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
-    disabled: isEditing,
+    disabled: !isDraggable,
   })
 
   return (
     <article
       ref={setNodeRef}
-      {...(isEditing ? {} : attributes)}
-      {...(isEditing ? {} : listeners)}
+      {...(isDraggable ? attributes : {})}
+      {...(isDraggable ? listeners : {})}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
@@ -36,7 +38,7 @@ export const MilestoneCard = ({ item, sprintName, editForm, onEdit, onRemove }: 
       }}
       className={cn(
         'relative grid gap-[0.55rem] overflow-hidden rounded-[7px] border bg-background py-[0.85rem] pr-[0.9rem] pl-4',
-        isEditing ? 'cursor-default' : 'cursor-grab touch-none hover:-translate-y-px',
+        isDraggable ? 'cursor-grab touch-none hover:-translate-y-px' : 'cursor-default',
         isDragging && 'cursor-grabbing opacity-35',
       )}
     >
@@ -55,17 +57,19 @@ export const MilestoneCard = ({ item, sprintName, editForm, onEdit, onRemove }: 
             )}
             {sprintName !== undefined && <span>Sprint · {sprintName}</span>}
           </div>
-          <div
-            className="flex flex-wrap gap-[0.45rem]"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <Button variant="outline" onClick={onEdit}>
-              Edit
-            </Button>
-            <Button variant="destructive" onClick={onRemove}>
-              Delete
-            </Button>
-          </div>
+          {canEdit && (
+            <div
+              className="flex flex-wrap gap-[0.45rem]"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <Button variant="outline" onClick={onEdit}>
+                Edit
+              </Button>
+              <Button variant="destructive" onClick={onRemove}>
+                Delete
+              </Button>
+            </div>
+          )}
         </>
       )}
     </article>

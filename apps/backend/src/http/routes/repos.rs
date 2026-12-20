@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::github::repos;
 use crate::http::models::{CreateRepoRequest, OkResponse, ProjectRepo, UpdateRepoRequest};
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -27,7 +27,7 @@ pub async fn create_repo(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateRepoRequest>,
 ) -> ApiResult<Json<ProjectRepo>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     Ok(Json(repos::create(&state.db, project_id, body).await?))
 }
 
@@ -42,7 +42,7 @@ pub async fn update_repo(
     Path((project_id, repo_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateRepoRequest>,
 ) -> ApiResult<Json<ProjectRepo>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     Ok(Json(
         repos::update(&state.db, project_id, repo_id, body).await?,
     ))
@@ -58,7 +58,7 @@ pub async fn delete_repo(
     user: AuthUser,
     Path((project_id, repo_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     repos::delete(&state.db, project_id, repo_id).await?;
     Ok(Json(OkResponse { ok: true }))
 }

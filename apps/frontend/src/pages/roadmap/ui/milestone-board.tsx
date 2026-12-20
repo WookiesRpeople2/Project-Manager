@@ -9,7 +9,7 @@ import {
 } from '@dnd-kit/core'
 import { useMemo, useState } from 'react'
 
-import type { RoadmapItem, SprintDetail } from '@/shared/api'
+import { useCanEdit, type RoadmapItem, type SprintDetail } from '@/shared/api'
 import { byPosition } from '@/shared/lib/ordering'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { useConfirm } from '@/shared/ui/confirm'
@@ -34,6 +34,7 @@ interface Props {
 export const MilestoneBoard = ({ projectId, items, sprints, report }: Props) => {
   const sensors = useSensors(useSensor(PointerSensor, ACTIVATION))
   const confirm = useConfirm()
+  const canEdit = useCanEdit(projectId)
   const { move, remove } = useMilestones(projectId, report.failure)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -68,6 +69,7 @@ export const MilestoneBoard = ({ projectId, items, sprints, report }: Props) => 
     <MilestoneCard
       key={item.id}
       item={item}
+      canEdit={canEdit}
       sprintName={item.sprint_id === null ? undefined : sprintNames.get(item.sprint_id)}
       onEdit={() => setEditingId(item.id)}
       onRemove={() => void removeItem(item.id)}

@@ -9,7 +9,7 @@ import { FileTree as FileTreeView, useFileTree } from '@pierre/trees/react'
 import { FolderOutput, Pencil, Pin, PinOff, Trash } from 'lucide-react'
 import { useEffect, useMemo, useRef, type DragEvent } from 'react'
 
-import type { DocFolder, Document } from '@/shared/api'
+import { useCanEdit, type DocFolder, type Document } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 
 import { useDocumentMutations, useFolderMutations } from '../api/use-document-mutations'
@@ -63,6 +63,7 @@ export const DocumentTree = ({
   onSelect,
 }: Props) => {
   const tree = useMemo(() => libraryTree(folders, documents), [folders, documents])
+  const canEdit = useCanEdit(projectId)
   const documentMutations = useDocumentMutations()
   const folderMutations = useFolderMutations(projectId)
   const actions = useRef<Actions | null>(null)
@@ -80,11 +81,11 @@ export const DocumentTree = ({
         left.basename.localeCompare(right.basename)
       )
     },
-    dragAndDrop: {
+    dragAndDrop: canEdit && {
       onDropComplete: (event) => actions.current?.drop(event),
       onDropError: (message) => actions.current?.fail(message),
     },
-    renaming: {
+    renaming: canEdit && {
       onRename: (event) => actions.current?.rename(event),
       onError: (message) => actions.current?.fail(message),
     },
@@ -320,77 +321,86 @@ export const DocumentTree = ({
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes('text/plain')) event.preventDefault()
       }}
-      onDrop={dropOnEmptySpace}
-      renderContextMenu={(item, context) => {
-        const entry = tree.byPath.get(item.path)
-        if (entry == null) return null
-        const atRoot = entry.kind === 'folder' ? entry.parentId === null : entry.folderId === null
-        const remove = () => {
-          context.close()
-          report.clear()
-          const onError = report.failure
-          if (entry.kind === 'folder') {
-            folderMutations.remove.mutate(
-              { params: { path: { project_id: projectId, folder_id: entry.id } } },
-              { onError },
-            )
-            return
-          }
-          documentMutations.remove.mutate(
-            { params: { path: { project_id: projectId, doc_id: entry.id } } },
-            { onError },
-          )
-        }
-        return (
-          <div className={MENU} data-file-tree-context-menu-root="true">
-            <button
-              type="button"
-              className={MENU_ITEM}
-              onClick={() => {
-                context.close({ restoreFocus: false })
-                model.startRenaming(item.path)
-              }}
-            >
-              <Pencil />
-              Rename
-            </button>
-            {!atRoot && (
-              <button
-                type="button"
-                className={MENU_ITEM}
-                onClick={() => {
-                  context.close()
-                  moveEntryToRoot(entry)
-                }}
-              >
-                <FolderOutput />
-                Move to root
-              </button>
-            )}
-            {entry.kind === 'document' && (
-              <button
-                type="button"
-                className={MENU_ITEM}
-                onClick={() => {
-                  context.close()
-                  report.clear()
-                  documentMutations.togglePin.mutate(
-                    { params: { path: { project_id: projectId, doc_id: entry.id } } },
-                    { onError: report.failure },
+      onDrop={canEdit ? dropOnEmptySpace : undefined}
+      renderContextMenu={
+        !canEdit
+          ? undefined
+          : (item, context) => {
+              const entry = tree.byPath.get(item.path)
+              if (entry == null) return null
+              const atRoot =
+                entry.kind === 'folder' ? entry.parentId === null : entry.folderId === null
+              const remove = () => {
+                context.close()
+                report.clear()
+                const onError = report.failure
+                if (entry.kind === 'folder') {
+                  folderMutations.remove.mutate(
+                    { params: { path: { project_id: projectId, folder_id: entry.id } } },
+                    { onError },
                   )
-                }}
-              >
-                {entry.pinned ? <PinOff /> : <Pin />}
-                {entry.pinned ? 'Unpin' : 'Pin'}
-              </button>
-            )}
-            <button type="button" className={`${MENU_ITEM} text-destructive`} onClick={remove}>
-              <Trash />
-              Delete
-            </button>
-          </div>
-        )
-      }}
+                  return
+                }
+                documentMutations.remove.mutate(
+                  { params: { path: { project_id: projectId, doc_id: entry.id } } },
+                  { onError },
+                )
+              }
+              return (
+                <div className={MENU} data-file-tree-context-menu-root="true">
+                  <button
+                    type="button"
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      context.close({ restoreFocus: false })
+                      model.startRenaming(item.path)
+                    }}
+                  >
+                    <Pencil />
+                    Rename
+                  </button>
+                  {!atRoot && (
+                    <button
+                      type="button"
+                      className={MENU_ITEM}
+                      onClick={() => {
+                        context.close()
+                        moveEntryToRoot(entry)
+                      }}
+                    >
+                      <FolderOutput />
+                      Move to root
+                    </button>
+                  )}
+                  {entry.kind === 'document' && (
+                    <button
+                      type="button"
+                      className={MENU_ITEM}
+                      onClick={() => {
+                        context.close()
+                        report.clear()
+                        documentMutations.togglePin.mutate(
+                          { params: { path: { project_id: projectId, doc_id: entry.id } } },
+                          { onError: report.failure },
+                        )
+                      }}
+                    >
+                      {entry.pinned ? <PinOff /> : <Pin />}
+                      {entry.pinned ? 'Unpin' : 'Pin'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`${MENU_ITEM} text-destructive`}
+                    onClick={remove}
+                  >
+                    <Trash />
+                    Delete
+                  </button>
+                </div>
+              )
+            }
+      }
     />
   )
 }

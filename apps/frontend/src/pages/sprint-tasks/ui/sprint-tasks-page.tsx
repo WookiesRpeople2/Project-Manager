@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useDeleteTask } from '@/entities/task'
 import { EditTaskDrawer } from '@/features/edit-task'
 import { TaskBoard, useMoveTask } from '@/features/task-board'
-import { projectQueries, sprintQueries, type Task } from '@/shared/api'
+import { projectQueries, sprintQueries, useCanEdit, type Task } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Badge } from '@/shared/ui/badge'
 import { useConfirm } from '@/shared/ui/confirm'
@@ -34,7 +34,9 @@ export const SprintTasksPage = () => {
     [commitCounts],
   )
   const tasks = board.tasks.filter((task) => task.sprint_id === sprintId)
-  const isReadOnly = sprint.status === 'completed'
+  const isCompleted = sprint.status === 'completed'
+  const canEdit = useCanEdit(projectId)
+  const isReadOnly = isCompleted || !canEdit
   const edited = drawer?.kind === 'edit' && board.tasks.find(({ id }) => id === drawer.taskId)
   const closeDrawer = () => setDrawer(null)
 
@@ -68,7 +70,7 @@ export const SprintTasksPage = () => {
             <Badge variant={sprint.status}>{sprint.status}</Badge>
           </div>
           <FeedbackMessage feedback={feedback} className="px-[1.15rem] py-2" />
-          {isReadOnly && (
+          {isCompleted && (
             <p className="px-[1.15rem] py-2 text-muted-foreground">
               This sprint is completed — tasks are read-only here.
             </p>

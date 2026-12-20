@@ -47,12 +47,14 @@ pub struct User {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
     pub created_at: DateTime<Utc>,
+    /// The role of the user who asked.
+    pub role: MemberRole,
 }
 
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
@@ -677,7 +679,6 @@ macro_rules! from_entity {
 
 from_entity! {
     User from users { id, email, name, created_at }
-    Project from projects { id, name, slug, created_at }
     BoardColumn from board_columns { id, project_id, name, position, created_at }
     Feature from features { id, project_id, name, description, color, created_at }
     Sprint from sprints {
@@ -695,6 +696,18 @@ from_entity! {
     }
     DocumentAttachment from document_attachments {
         id, document_id, name, mime, file_path, created_at,
+    }
+}
+
+impl From<(entities::projects::Model, MemberRole)> for Project {
+    fn from((row, role): (entities::projects::Model, MemberRole)) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            slug: row.slug,
+            created_at: row.created_at,
+            role,
+        }
     }
 }
 
