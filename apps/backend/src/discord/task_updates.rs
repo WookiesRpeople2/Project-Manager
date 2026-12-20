@@ -3,10 +3,9 @@ use crate::http::services::{
     watchers::{TaskUpdate, TaskUpdateChannel},
 };
 
-use super::client::{DiscordBot, DiscordMessage};
+use super::client::{DiscordBot, DiscordEmbed};
 
-/// Discord refuses longer messages.
-const MAX_CONTENT: usize = 2_000;
+const TASK_UPDATE_COLOR: u32 = 0x3D_DC97;
 
 pub struct DiscordTaskUpdates {
     bot: DiscordBot,
@@ -22,26 +21,14 @@ impl DiscordTaskUpdates {
     }
 }
 
-pub fn message(update: &TaskUpdate, frontend_origin: &str) -> String {
-    let url = task_url(frontend_origin, update.project_id, update.task_id);
-    let text = format!(
-        "**TASK-{}** ({}) in **{}**\n- {}",
-        update.task_number,
-        update.task_title,
-        update.project_name,
-        update.changes.join("\n- ")
-    );
-    // Discord counts UTF-16 units, so the link is kept by cutting the text first.
-    let mut room = MAX_CONTENT.saturating_sub(url.len() + 2);
-    let kept: String = text
-        .chars()
-        .take_while(|character| {
-            let fits = character.len_utf16() <= room;
-            room = room.saturating_sub(character.len_utf16());
-            fits
-        })
-        .collect();
-    format!("{kept}\n{url}")
+pub fn embed(update: &TaskUpdate, frontend_origin: &str) -> DiscordEmbed {
+    DiscordEmbed::new(
+        &format!("TASK-{} · {}", update.task_number, update.task_title),
+        task_url(frontend_origin, update.project_id, update.task_id),
+        TASK_UPDATE_COLOR,
+    )
+    .field("Project", &update.project_name)
+    .field("Changes", &update.changes.join("\n"))
 }
 
 #[async_trait::async_trait]
@@ -51,9 +38,8 @@ impl TaskUpdateChannel for DiscordTaskUpdates {
             return Ok(());
         };
         let channel = self.bot.open_dm(discord_id).await?;
-        let content = message(update, &self.frontend_origin);
         self.bot
-            .send_message(&channel, &DiscordMessage { content })
+            .send_embed(&channel, &embed(update, &self.frontend_origin))
             .await?;
         Ok(())
     }

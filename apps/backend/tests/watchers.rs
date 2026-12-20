@@ -3,7 +3,7 @@ mod support;
 use std::time::Duration;
 
 use project_manager::{
-    discord::task_updates::message,
+    discord::{client::DiscordEmbed, task_updates::embed},
     email::task_updates::render,
     http::{
         entities::project_members,
@@ -128,14 +128,14 @@ async fn watchers_hear_about_every_change_but_their_own() {
 }
 
 #[test]
-fn messages_link_to_the_task_and_fit_their_channel() {
+fn messages_link_to_the_task() {
     let update = TaskUpdate {
         project_id: Uuid::nil(),
         project_name: "Apollo".into(),
         task_id: Uuid::nil(),
         task_number: 7,
         task_title: "<b>Title</b>".into(),
-        changes: vec!["Ben commented: 🚀".into(); 300],
+        changes: vec!["Ben commented: hi".into(), "Ben moved it to Done".into()],
         recipient_name: "Ana".into(),
         email: None,
         discord_id: None,
@@ -146,7 +146,8 @@ fn messages_link_to_the_task_and_fit_their_channel() {
     assert!(html.contains(&link) && text.contains(&link));
     assert!(!html.contains("<b>Title</b>"), "titles are escaped");
 
-    let content = message(&update, "https://pm.test/");
-    assert!(content.ends_with(&link));
-    assert!(content.encode_utf16().count() <= 2_000);
+    let expected = DiscordEmbed::new("TASK-7 · <b>Title</b>", link, 0x3D_DC97)
+        .field("Project", "Apollo")
+        .field("Changes", &update.changes.join("\n"));
+    assert_eq!(embed(&update, "https://pm.test/"), expected);
 }
