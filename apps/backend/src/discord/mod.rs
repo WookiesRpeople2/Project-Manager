@@ -9,7 +9,7 @@ pub use interactions::{register_commands, router};
 use self::alerts::DiscordDelivery;
 
 use crate::{
-    discord::client::{DiscordBot, DiscordMessage},
+    discord::client::{DiscordBot, DiscordEmbed},
     http::{platform::secret_box::SecretBox, vocabulary::DiscordTargetKind},
 };
 
@@ -56,12 +56,8 @@ impl DiscordDelivery for DiscordChannel {
         }
     }
 
-    async fn send(&self, channel_id: &str, content: String) {
-        if let Err(error) = self
-            .bot
-            .send_message(channel_id, &DiscordMessage { content })
-            .await
-        {
+    async fn send(&self, channel_id: &str, embed: DiscordEmbed) {
+        if let Err(error) = self.bot.send_embed(channel_id, &embed).await {
             tracing::error!("discord send failed: {error}");
         }
     }
