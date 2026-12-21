@@ -6,17 +6,25 @@ use std::{
     },
 };
 
-use chrono::NaiveDate;
-use project_manager::discord::alerts::{
-    dispatch_sprint_reminders, DiscordDelivery, DiscordNotificationRepository,
-    DiscordSprintReminder, DiscordStalledTask,
+use chrono::{Duration, NaiveDate, Utc};
+use project_manager::discord::{
+    alerts::{
+        dispatch_sprint_reminders, dispatch_stalled_tasks, DiscordDelivery,
+        DiscordNotificationRepository, DiscordSprintReminder, DiscordStalledTask,
+    },
+    client::DiscordEmbed,
 };
-use project_manager::http::{models::SprintEndingEvent, vocabulary::DiscordTargetKind};
+use project_manager::http::{
+    models::{SprintEndingEvent, StalledTaskEvent},
+    vocabulary::DiscordTargetKind,
+};
+use serde_json::json;
 use uuid::Uuid;
 
 struct Notifications {
     project: Uuid,
     sprint: Uuid,
+    task: Uuid,
     claims: Mutex<HashSet<(String, String)>>,
 }
 
@@ -41,7 +49,23 @@ impl DiscordNotificationRepository for Notifications {
     }
 
     async fn discord_stalled_tasks(&self) -> anyhow::Result<Vec<DiscordStalledTask>> {
-        Ok(Vec::new())
+        Ok(vec![DiscordStalledTask {
+            event: StalledTaskEvent {
+                task_id: self.task,
+                task_number: 12,
+                title: "Fix login".into(),
+                column_name: "Reviewing".into(),
+                column_entered_at: Utc::now() - Duration::days(4),
+                project_id: self.project,
+                project_name: "Board".into(),
+                stalled_task_days: 2,
+                assignee_name: "Ana".into(),
+            },
+            destination_id: Uuid::from_u128(1),
+            target_kind: DiscordTargetKind::Channel,
+            channel_id: Some("channel-a".into()),
+            user_id: None,
+        }])
     }
 
     async fn claim(&self, kind: &str, dedupe_key: &str) -> anyhow::Result<bool> {
@@ -55,7 +79,7 @@ impl DiscordNotificationRepository for Notifications {
 
 #[derive(Default)]
 struct Delivery {
-    delivered: Mutex<Vec<(String, String)>>,
+    delivered: Mutex<Vec<(String, DiscordEmbed)>>,
     third_channel_available: AtomicBool,
 }
 
@@ -75,11 +99,11 @@ impl DiscordDelivery for Delivery {
             .map(str::to_owned)
     }
 
-    async fn send(&self, channel_id: &str, content: String) {
+    async fn send(&self, channel_id: &str, embed: DiscordEmbed) {
         self.delivered
             .lock()
             .unwrap()
-            .push((channel_id.into(), content));
+            .push((channel_id.into(), embed));
     }
 }
 
@@ -88,6 +112,7 @@ async fn discord_reminders_deliver_once_per_reachable_destination() {
     let repository = Notifications {
         project: Uuid::new_v4(),
         sprint: Uuid::new_v4(),
+        task: Uuid::new_v4(),
         claims: Mutex::default(),
     };
     let delivery = Delivery::default();
@@ -98,15 +123,18 @@ async fn discord_reminders_deliver_once_per_reachable_destination() {
             .unwrap();
     }
 
-    let content = format!(
-        "**Release** in **Board** ends tomorrow (2026-12-05).\nhttps://board.example/projects/{}",
-        repository.project
-    );
+    let embed = DiscordEmbed::new(
+        "Release ends tomorrow",
+        format!("https://board.example/projects/{}", repository.project),
+        0x3ddc97,
+    )
+    .field("Project", "Board")
+    .field("Ends on", "2026-12-05");
     assert_eq!(
         *delivery.delivered.lock().unwrap(),
         [
-            ("channel-a".into(), content.clone()),
-            ("channel-b".into(), content.clone()),
+            ("channel-a".into(), embed.clone()),
+            ("channel-b".into(), embed.clone()),
         ]
     );
     delivery
@@ -118,9 +146,42 @@ async fn discord_reminders_deliver_once_per_reachable_destination() {
     assert_eq!(
         *delivery.delivered.lock().unwrap(),
         [
-            ("channel-a".into(), content.clone()),
-            ("channel-b".into(), content.clone()),
-            ("unreachable".into(), content),
+            ("channel-a".into(), embed.clone()),
+            ("channel-b".into(), embed.clone()),
+            ("unreachable".into(), embed),
         ]
+    );
+}
+
+#[tokio::test]
+async fn stalled_task_alerts_link_to_the_task() {
+    let repository = Notifications {
+        project: Uuid::new_v4(),
+        sprint: Uuid::new_v4(),
+        task: Uuid::new_v4(),
+        claims: Mutex::default(),
+    };
+    let delivery = Delivery::default();
+
+    dispatch_stalled_tasks(&repository, &delivery, "https://board.example/")
+        .await
+        .unwrap();
+
+    let delivered = delivery.delivered.lock().unwrap();
+    assert_eq!(
+        serde_json::to_value(&delivered[0].1).unwrap(),
+        json!({
+            "title": "TASK-12 · Fix login",
+            "url": format!(
+                "https://board.example/projects/{}?task={}",
+                repository.project, repository.task
+            ),
+            "color": 0xffb020,
+            "fields": [
+                { "name": "Stalled for", "value": "4 days in Reviewing", "inline": true },
+                { "name": "Assignee", "value": "Ana", "inline": true },
+                { "name": "Project", "value": "Board", "inline": true },
+            ],
+        })
     );
 }

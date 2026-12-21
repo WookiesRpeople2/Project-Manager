@@ -1,15 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import {
-  Check,
-  Ellipsis,
-  FolderInput,
-  Maximize2,
-  Minimize2,
-  Pencil,
-  Pin,
-  PinOff,
-  Trash,
-} from 'lucide-react'
+import { Ellipsis, FolderInput, Maximize2, Minimize2, Pin, PinOff, Trash } from 'lucide-react'
 
 import { documentQueries, type Document } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
@@ -36,7 +26,6 @@ interface Props {
   report: FeedbackReport
   onToggleFullscreen: () => void
   onClose: () => void
-  editing?: { isActive: boolean; onToggle: () => void }
   onBeforeRemove?: () => void
 }
 
@@ -47,7 +36,6 @@ export const DocumentMenus = ({
   report,
   onToggleFullscreen,
   onClose,
-  editing,
   onBeforeRemove,
 }: Props) => {
   const { data: folders } = useSuspenseQuery(documentQueries.folders(projectId))
@@ -113,12 +101,6 @@ export const DocumentMenus = ({
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          {editing && (
-            <DropdownMenuItem onClick={editing.onToggle}>
-              {editing.isActive ? <Check /> : <Pencil />}
-              {editing.isActive ? 'Done editing' : 'Edit'}
-            </DropdownMenuItem>
-          )}
           <DropdownMenuItem onClick={() => togglePin.mutate({ params }, options)}>
             {document.pinned ? <PinOff /> : <Pin />}
             {document.pinned ? 'Unpin' : 'Pin'}

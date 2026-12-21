@@ -39,12 +39,14 @@ pub struct TaskCommitCount {
     pub count: i64,
 }
 
-#[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct User {
     pub id: Uuid,
     pub email: String,
     pub name: String,
     pub created_at: DateTime<Utc>,
+    /// False for accounts that sign in with emailed links only.
+    pub has_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
@@ -294,6 +296,14 @@ pub struct MagicLinkRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ConsumeMagicLinkRequest {
     pub token: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangePasswordRequest {
+    /// Required when the account already has a password.
+    #[schema(required = false)]
+    pub current_password: Option<String>,
+    pub new_password: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -694,7 +704,6 @@ macro_rules! from_entity {
 }
 
 from_entity! {
-    User from users { id, email, name, created_at }
     Project from projects { id, name, slug, created_at }
     BoardColumn from board_columns { id, project_id, name, position, created_at }
     Feature from features { id, project_id, name, description, color, created_at }
@@ -716,25 +725,14 @@ from_entity! {
     }
 }
 
-impl
-    From<(
-        entities::task_comments::Model,
-        Option<entities::users::Model>,
-    )> for TaskComment
-{
-    fn from(
-        (comment, author): (
-            entities::task_comments::Model,
-            Option<entities::users::Model>,
-        ),
-    ) -> Self {
+impl From<entities::users::Model> for User {
+    fn from(row: entities::users::Model) -> Self {
         Self {
-            id: comment.id,
-            task_id: comment.task_id,
-            author_id: comment.author_id,
-            author_name: author.map(|author| author.name),
-            body: comment.body,
-            created_at: comment.created_at,
+            id: row.id,
+            email: row.email,
+            name: row.name,
+            created_at: row.created_at,
+            has_password: row.password_hash.is_some(),
         }
     }
 }

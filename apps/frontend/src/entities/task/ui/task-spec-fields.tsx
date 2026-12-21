@@ -1,7 +1,8 @@
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
+import { Field } from '@/shared/ui/field'
 import { withFieldGroup } from '@/shared/ui/form'
-import { Markdown } from '@/shared/ui/markdown'
+import { MarkdownEditor } from '@/shared/ui/markdown-editor'
 
 import { emptyTaskForm } from '../model/task-form'
 
@@ -62,14 +63,15 @@ export const TaskSpecFields = withFieldGroup({
       </group.AppField>
       <group.AppField name="details">
         {(field) => (
-          <>
-            <field.TextareaField
-              label="Details (Markdown)"
-              rows={8}
+          <Field>
+            <span>Details</span>
+            <MarkdownEditor
+              label="Details"
+              defaultValue={field.state.value}
               placeholder="Edge cases, API notes, UX details…"
+              onChange={field.handleChange}
             />
-            {field.state.value !== '' && <Markdown>{field.state.value}</Markdown>}
-          </>
+          </Field>
         )}
       </group.AppField>
     </>

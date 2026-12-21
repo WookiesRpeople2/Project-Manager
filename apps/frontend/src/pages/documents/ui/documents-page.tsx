@@ -1,10 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { cn } from 'cn'
+import { FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { documentQueries } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
 
 import { DocumentViewer } from './document-viewer'
 import { Library } from './library'
@@ -14,7 +16,8 @@ const route = getRouteApi('/_authed/projects/$projectId/documents')
 export const DocumentsPage = () => {
   const { projectId } = route.useParams()
   const [folderId, setFolderId] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const { doc: selectedId = null } = route.useSearch()
+  const navigate = route.useNavigate()
   const [createdId, setCreatedId] = useState<string | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const { data: documents } = useSuspenseQuery(documentQueries.all(projectId))
@@ -30,17 +33,21 @@ export const DocumentsPage = () => {
     return () => window.removeEventListener('keydown', exit)
   }, [isFullscreen])
 
+  const select = (documentId: string) => {
+    if (documentId !== selectedId) void navigate({ search: { doc: documentId } })
+  }
+
   const openFolder = (nextFolderId: string | null) => {
     setFolderId(nextFolderId)
   }
 
   const openCreated = (documentId: string) => {
     setCreatedId(documentId)
-    setSelectedId(documentId)
+    select(documentId)
   }
 
   const closeDocument = () => {
-    setSelectedId(null)
+    void navigate({ search: {} })
     setIsFullscreen(false)
   }
 
@@ -63,7 +70,7 @@ export const DocumentsPage = () => {
             feedback={feedback}
             report={report}
             onOpenFolder={openFolder}
-            onSelect={setSelectedId}
+            onSelect={select}
             onCreated={openCreated}
           />
         )}
@@ -76,15 +83,23 @@ export const DocumentsPage = () => {
           )}
         >
           {selected === undefined ? (
-            <p className="my-4 py-8 text-muted-foreground">
-              Create a doc to write, or upload a PDF / file.
-            </p>
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon" className="size-12 bg-secondary">
+                  <FileText aria-hidden="true" className="size-5" />
+                </EmptyMedia>
+                <EmptyTitle className="text-xl font-semibold">No doc open</EmptyTitle>
+                <EmptyDescription>
+                  Pick one from the library, start a new doc, or upload a file.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
             <DocumentViewer
               key={selected.id}
               projectId={projectId}
               document={selected}
-              startsEditing={selected.id === createdId}
+              isNew={selected.id === createdId}
               isFullscreen={isFullscreen}
               report={report}
               onToggleFullscreen={() => setIsFullscreen((isOpen) => !isOpen)}

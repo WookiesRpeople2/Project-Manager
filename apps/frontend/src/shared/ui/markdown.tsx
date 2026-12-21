@@ -3,18 +3,12 @@ import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { withToken } from '@/shared/api'
+import { normalizeTaskLists } from '@/shared/lib/task-lists'
 
 interface Props {
   children: string
   className?: string
 }
-
-const normalizeTaskLists = (markdown: string): string =>
-  markdown.replaceAll(
-    /^(\s*)(?:[-*+]\s+)?\[([ xX])\](\s+)(.*)$/gm,
-    (_match, indent: string, mark: string, space: string, text: string) =>
-      `${indent}- [${mark.toLowerCase()}]${space}${text}`,
-  )
 
 const PLUGINS = [remarkGfm]
 

@@ -3,13 +3,15 @@ import { getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { projectQueries, sprintQueries } from '@/shared/api'
+import { downloadBlob } from '@/shared/lib/download-blob'
 import { pluralize } from '@/shared/lib/pluralize'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 import { Panel } from '@/shared/ui/panel'
 
-import { isDated } from '../model/gantt'
+import { buildGantt, isDated } from '../model/gantt'
+import { ganttImage } from '../model/gantt-image'
 import { CreateMilestoneForm } from './create-milestone-form'
 import { MilestoneBoard } from './milestone-board'
 import { SprintGantt } from './sprint-gantt'
@@ -32,6 +34,17 @@ export const RoadmapPage = () => {
     report.success(
       count > 0 ? `Gantt built from ${pluralize(count, 'sprint')}` : 'No dated sprints found',
     )
+  }
+
+  const exportGantt = async () => {
+    const gantt = buildGantt(sprints)
+    if (gantt === null) return
+    report.clear()
+    try {
+      downloadBlob(await ganttImage(gantt), `${board.project.slug}-gantt.png`)
+    } catch (error) {
+      report.failure(error)
+    }
   }
 
   return (
@@ -92,9 +105,18 @@ export const RoadmapPage = () => {
                 <h2 className="mb-[0.2rem]">Sprint Gantt</h2>
                 <p className="text-muted-foreground">Built from sprint start and end dates</p>
               </div>
-              <Button variant="outline" onClick={() => setIsGanttShown(false)}>
-                Hide
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!sprints.some(isDated)}
+                  onClick={() => void exportGantt()}
+                >
+                  Export PNG
+                </Button>
+                <Button variant="outline" onClick={() => setIsGanttShown(false)}>
+                  Hide
+                </Button>
+              </div>
             </div>
             <SprintGantt sprints={sprints} />
           </Panel>

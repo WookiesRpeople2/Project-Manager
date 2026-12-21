@@ -446,6 +446,45 @@
         }
       }
     },
+    "/api/auth/password": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/register": {
       "post": {
         "tags": [
@@ -4653,6 +4692,24 @@
           }
         }
       },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when the account already has a password."
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
       "Commit": {
         "type": "object",
         "required": [
@@ -7489,7 +7546,8 @@
           "id",
           "email",
           "name",
-          "created_at"
+          "created_at",
+          "has_password"
         ],
         "properties": {
           "created_at": {
@@ -7498,6 +7556,10 @@
           },
           "email": {
             "type": "string"
+          },
+          "has_password": {
+            "type": "boolean",
+            "description": "False for accounts that sign in with emailed links only."
           },
           "id": {
             "type": "string",
