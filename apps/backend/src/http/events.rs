@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::http::models::{
     BoardColumn, DocFolder, Document, DocumentAttachment, Feature, SprintDetail, SprintObjective,
-    Task, TaskMockup,
+    Task, TaskComment, TaskMockup,
 };
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -26,6 +26,10 @@ pub enum ProjectEvent {
     ColumnUpdated { column: BoardColumn },
     #[serde(rename = "column.deleted")]
     ColumnDeleted { column_id: Uuid },
+    #[serde(rename = "comment.created")]
+    CommentCreated { comment: TaskComment },
+    #[serde(rename = "comment.deleted")]
+    CommentDeleted { task_id: Uuid, comment_id: Uuid },
     #[serde(rename = "commit.linked")]
     CommitLinked { task_id: Uuid, commit_id: Uuid },
     #[serde(rename = "commits.synced")]

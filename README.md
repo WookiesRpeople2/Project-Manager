@@ -119,6 +119,7 @@ The OAuth endpoints that clients discover automatically:
 - **Sign-in** — password or one-time emailed link (valid 15 minutes; needs `RESEND_API_KEY`); set or change your password on the account page
 - **Kanban** — drag tasks between columns; live sync via WebSockets
 - **Specs** — goal, acceptance criteria checklist, Markdown details per task
+- **Comments** — discuss a task in Markdown; authors and project owners can delete
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — write Markdown pages in a block editor (type `/`); store PDFs and files; pin and preview in-app

@@ -439,7 +439,7 @@ fn contains(column: Expr, query: &str) -> Expr {
     )
 }
 
-async fn find_task(
+pub async fn find_task(
     db: &impl ConnectionTrait,
     project: Uuid,
     task: Uuid,

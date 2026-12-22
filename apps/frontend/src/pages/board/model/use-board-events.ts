@@ -8,7 +8,7 @@ import {
   upsertFeature,
   upsertTask,
 } from '@/entities/task'
-import { projectQueries, useProjectSocket, type ProjectEvent } from '@/shared/api'
+import { projectQueries, taskQueries, useProjectSocket, type ProjectEvent } from '@/shared/api'
 
 interface BoardContext {
   queryClient: QueryClient
@@ -39,7 +39,12 @@ const storeColumn = (
 const refreshCommitCounts = (_event: ProjectEvent, { queryClient, projectId }: BoardContext) =>
   void queryClient.invalidateQueries(projectQueries.commitCounts(projectId))
 
+const refreshComments = (taskId: string, { queryClient, projectId }: BoardContext) =>
+  void queryClient.invalidateQueries(taskQueries.comments(projectId, taskId))
+
 const HANDLERS: EventHandlers = {
+  'comment.created': ({ comment }, context) => refreshComments(comment.task_id, context),
+  'comment.deleted': ({ task_id }, context) => refreshComments(task_id, context),
   'task.created': storeTask,
   'task.updated': storeTask,
   'task.moved': storeTask,

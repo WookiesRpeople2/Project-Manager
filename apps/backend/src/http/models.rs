@@ -200,6 +200,19 @@ pub struct TaskMockup {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TaskComment {
+    pub id: Uuid,
+    pub task_id: Uuid,
+    /// Null once the author deletes their account.
+    #[schema(required = true)]
+    pub author_id: Option<Uuid>,
+    #[schema(required = true)]
+    pub author_name: Option<String>,
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
 pub struct Commit {
     pub id: Uuid,
@@ -558,6 +571,11 @@ pub struct UpdateDocumentRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateCommentRequest {
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct MoveTaskRequest {
     pub column_id: Uuid,
     pub position: f64,
@@ -715,6 +733,29 @@ impl From<entities::users::Model> for User {
             name: row.name,
             created_at: row.created_at,
             has_password: row.password_hash.is_some(),
+        }
+    }
+}
+
+impl
+    From<(
+        entities::task_comments::Model,
+        Option<entities::users::Model>,
+    )> for TaskComment
+{
+    fn from(
+        (comment, author): (
+            entities::task_comments::Model,
+            Option<entities::users::Model>,
+        ),
+    ) -> Self {
+        Self {
+            id: comment.id,
+            task_id: comment.task_id,
+            author_id: comment.author_id,
+            author_name: author.map(|author| author.name),
+            body: comment.body,
+            created_at: comment.created_at,
         }
     }
 }
