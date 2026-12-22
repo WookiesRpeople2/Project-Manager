@@ -16,6 +16,7 @@ pub use super::projects::Entity as Projects;
 pub use super::roadmap_items::Entity as RoadmapItems;
 pub use super::sprint_objectives::Entity as SprintObjectives;
 pub use super::sprints::Entity as Sprints;
+pub use super::task_comments::Entity as TaskComments;
 pub use super::task_commits::Entity as TaskCommits;
 pub use super::task_documents::Entity as TaskDocuments;
 pub use super::task_features::Entity as TaskFeatures;

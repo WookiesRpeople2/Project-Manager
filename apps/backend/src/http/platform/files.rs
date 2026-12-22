@@ -111,6 +111,23 @@ impl ObjectStore {
             .map_err(|e| AppError::Internal(format!("rustfs delete: {e}")))?;
         Ok(())
     }
+
+    pub async fn delete_project(&self, project_id: Uuid) -> AppResult<()> {
+        let mut pages = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .prefix(format!("{project_id}/"))
+            .into_paginator()
+            .send();
+        while let Some(page) = pages.next().await {
+            let page = page.map_err(|e| AppError::Internal(format!("rustfs list: {e}")))?;
+            for key in page.contents().iter().filter_map(|object| object.key()) {
+                self.delete(key).await?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn detect_doc_kind(filename: &str, mime: &str) -> DocumentKind {

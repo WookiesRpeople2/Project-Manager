@@ -123,7 +123,7 @@ export interface paths {
         get: operations["current_user"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["delete_current_user"];
         options?: never;
         head?: never;
         patch?: never;
@@ -897,6 +897,38 @@ export interface paths {
         patch: operations["update_task"];
         trace?: never;
     };
+    "/api/projects/{project_id}/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_comments"];
+        put?: never;
+        post: operations["create_comment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tasks/{task_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_comment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/tasks/{task_id}/commits": {
         parameters: {
             query?: never;
@@ -1069,6 +1101,9 @@ export interface components {
         CreateColumnRequest: {
             name: string;
         };
+        CreateCommentRequest: {
+            body: string;
+        };
         CreateFeatureRequest: {
             color?: string | null;
             description?: string | null;
@@ -1134,6 +1169,10 @@ export interface components {
             folder_id?: string | null;
             name: string;
             pinned?: boolean | null;
+        };
+        DeleteAccountRequest: {
+            /** @description The account's own email, typed as confirmation. */
+            email: string;
         };
         DiscordChannelOption: {
             id: string;
@@ -1325,6 +1364,17 @@ export interface components {
             column_id: string;
             /** @enum {string} */
             type: "column.deleted";
+        } | {
+            comment: components["schemas"]["TaskComment"];
+            /** @enum {string} */
+            type: "comment.created";
+        } | {
+            /** Format: uuid */
+            comment_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** @enum {string} */
+            type: "comment.deleted";
         } | {
             /** Format: uuid */
             commit_id: string;
@@ -1625,6 +1675,21 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        TaskComment: {
+            /**
+             * Format: uuid
+             * @description Null once the author deletes their account.
+             */
+            author_id: string | null;
+            author_name: string | null;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            task_id: string;
+        };
         TaskCommitCount: {
             /** Format: int64 */
             count: number;
@@ -1777,6 +1842,7 @@ export type Commit = components['schemas']['Commit'];
 export type ConnectedApp = components['schemas']['ConnectedApp'];
 export type ConsumeMagicLinkRequest = components['schemas']['ConsumeMagicLinkRequest'];
 export type CreateColumnRequest = components['schemas']['CreateColumnRequest'];
+export type CreateCommentRequest = components['schemas']['CreateCommentRequest'];
 export type CreateFeatureRequest = components['schemas']['CreateFeatureRequest'];
 export type CreateFolderRequest = components['schemas']['CreateFolderRequest'];
 export type CreateIframeMockupRequest = components['schemas']['CreateIframeMockupRequest'];
@@ -1787,6 +1853,7 @@ export type CreateRoadmapItemRequest = components['schemas']['CreateRoadmapItemR
 export type CreateSprintRequest = components['schemas']['CreateSprintRequest'];
 export type CreateTaskRequest = components['schemas']['CreateTaskRequest'];
 export type CreateTextDocumentRequest = components['schemas']['CreateTextDocumentRequest'];
+export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
 export type DiscordChannelOption = components['schemas']['DiscordChannelOption'];
 export type DiscordDestination = components['schemas']['DiscordDestination'];
 export type DiscordGuild = components['schemas']['DiscordGuild'];
@@ -1836,6 +1903,7 @@ export type StartOAuthRequest = components['schemas']['StartOAuthRequest'];
 export type StartOAuthResponse = components['schemas']['StartOAuthResponse'];
 export type SyncCommitsResponse = components['schemas']['SyncCommitsResponse'];
 export type Task = components['schemas']['Task'];
+export type TaskComment = components['schemas']['TaskComment'];
 export type TaskCommitCount = components['schemas']['TaskCommitCount'];
 export type TaskMockup = components['schemas']['TaskMockup'];
 export type TaskPriority = components['schemas']['TaskPriority'];
@@ -2189,6 +2257,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_current_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Error */
@@ -4535,6 +4635,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_comments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Error */

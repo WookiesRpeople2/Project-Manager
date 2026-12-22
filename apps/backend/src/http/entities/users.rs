@@ -41,6 +41,8 @@ pub enum Relation {
     OauthGrants,
     #[sea_orm(has_many = "super::project_members::Entity")]
     ProjectMembers,
+    #[sea_orm(has_many = "super::task_comments::Entity")]
+    TaskComments,
     #[sea_orm(has_many = "super::tasks::Entity")]
     Tasks,
 }
@@ -60,6 +62,12 @@ impl Related<super::oauth_grants::Entity> for Entity {
 impl Related<super::project_members::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::ProjectMembers.def()
+    }
+}
+
+impl Related<super::task_comments::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskComments.def()
     }
 }
 

@@ -23,7 +23,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::auth::login))
         .routes(routes!(routes::auth::verify_email))
         .routes(routes!(routes::auth::resend_verification))
-        .routes(routes!(routes::auth::current_user))
+        .routes(routes!(
+            routes::auth::current_user,
+            routes::auth::delete_current_user
+        ))
         .routes(routes!(routes::auth::change_password))
         .routes(routes!(routes::auth::request_magic_link))
         .routes(routes!(routes::auth::consume_magic_link))
@@ -117,6 +120,11 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::tasks::delete_task
         ))
         .routes(routes!(routes::tasks::move_task))
+        .routes(routes!(
+            routes::comments::list_comments,
+            routes::comments::create_comment
+        ))
+        .routes(routes!(routes::comments::delete_comment))
         .routes(routes!(
             routes::mockups::list_mockups,
             routes::mockups::create_iframe_mockup

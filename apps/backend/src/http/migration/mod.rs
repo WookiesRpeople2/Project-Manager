@@ -61,6 +61,7 @@ mod m024_oauth_revocation;
 mod m025_magic_links;
 mod m026_board_columns_no_todo_rename;
 mod m20261204_000001_drop_repo_tokens;
+mod m20261220_000001_task_comments;
 mod m20261220_000002_viewer_role;
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr};
@@ -98,6 +99,7 @@ impl MigratorTrait for Migrator {
             Box::new(m025_magic_links::Migration),
             Box::new(m026_board_columns_no_todo_rename::Migration),
             Box::new(m20261204_000001_drop_repo_tokens::Migration),
+            Box::new(m20261220_000001_task_comments::Migration),
             Box::new(m20261220_000002_viewer_role::Migration),
         ]
     }

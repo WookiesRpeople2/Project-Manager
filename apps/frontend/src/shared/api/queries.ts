@@ -68,6 +68,12 @@ export const sprintQueries = {
 }
 
 export const taskQueries = {
+  comments: (projectId: string, taskId: string) =>
+    $api.queryOptions(
+      'get',
+      '/api/projects/{project_id}/tasks/{task_id}/comments',
+      inTask(projectId, taskId),
+    ),
   mockups: (projectId: string, taskId: string) =>
     $api.queryOptions(
       'get',

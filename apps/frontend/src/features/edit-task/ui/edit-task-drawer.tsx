@@ -21,11 +21,12 @@ import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/shared/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs'
 
 import { SprintSelect } from './sprint-select'
+import { TaskComments } from './task-comments'
 import { TaskCommits } from './task-commits'
 import { TaskDocuments } from './task-documents'
 import { TaskMockups } from './task-mockups'
 
-const TABS = ['details', 'spec', 'docs', 'mockups', 'commits'] as const
+const TABS = ['details', 'spec', 'comments', 'docs', 'mockups', 'commits'] as const
 const AUTOSAVE_DELAY = 400
 
 interface Props {
@@ -177,6 +178,14 @@ export const EditTaskDrawer = ({
                 <fieldset disabled={!canEdit} className="contents">
                   <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
                 </fieldset>
+              </TabsContent>
+              <TabsContent value="comments">
+                <TaskComments
+                  projectId={projectId}
+                  taskId={task.id}
+                  members={members}
+                  onError={report.failure}
+                />
               </TabsContent>
               <TabsContent value="docs">
                 <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />

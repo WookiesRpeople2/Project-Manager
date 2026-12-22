@@ -18,6 +18,7 @@ pub mod projects;
 pub mod roadmap_items;
 pub mod sprint_objectives;
 pub mod sprints;
+pub mod task_comments;
 pub mod task_commits;
 pub mod task_documents;
 pub mod task_features;
