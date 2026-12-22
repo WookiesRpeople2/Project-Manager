@@ -44,26 +44,21 @@ export const Library = ({
   const documentMutations = useDocumentMutations()
   const folderMutations = useFolderMutations(projectId)
   const exportDocuments = useExportDocuments(projectId, report.failure)
-  const [createMode, setCreateMode] = useState<'folder' | 'doc' | null>(null)
+  const [isNamingFolder, setIsNamingFolder] = useState(false)
   const params = { path: { project_id: projectId } }
-
-  const toggleMode = (mode: 'folder' | 'doc') =>
-    setCreateMode((current) => (current === mode ? null : mode))
 
   const createFolder = async (name: string) => {
     report.clear()
     await folderMutations.create.mutateAsync({ params, body: { name, parent_id: folderId } })
-    setCreateMode(null)
+    setIsNamingFolder(false)
   }
 
-  const createDocument = async (name: string) => {
+  const createDocument = () => {
     report.clear()
-    const document = await documentMutations.create.mutateAsync({
-      params,
-      body: { name, content: `# ${name}\n\n`, folder_id: folderId },
-    })
-    setCreateMode(null)
-    onCreated(document.id)
+    documentMutations.create.mutate(
+      { params, body: { name: 'Untitled', content: '', folder_id: folderId } },
+      { onSuccess: ({ id }) => onCreated(id), onError: report.failure },
+    )
   }
 
   const uploadDocument = (file: File) => {
@@ -75,7 +70,7 @@ export const Library = ({
   }
 
   return (
-    <aside className="flex min-h-0 flex-col">
+    <aside className="sticky top-18 flex min-h-0 flex-col self-start max-[800px]:static">
       <h2 className="text-[0.95rem]">Library</h2>
 
       <div className="mt-[0.55rem] mb-[0.35rem] grid grid-cols-4 gap-[0.35rem]">
@@ -88,8 +83,8 @@ export const Library = ({
                     variant="outline"
                     className={ACTION}
                     aria-label="New folder"
-                    aria-expanded={createMode === 'folder'}
-                    onClick={() => toggleMode('folder')}
+                    aria-expanded={isNamingFolder}
+                    onClick={() => setIsNamingFolder((isOpen) => !isOpen)}
                   />
                 }
               >
@@ -104,8 +99,8 @@ export const Library = ({
                     variant="outline"
                     className={ACTION}
                     aria-label="New doc"
-                    aria-expanded={createMode === 'doc'}
-                    onClick={() => toggleMode('doc')}
+                    disabled={documentMutations.create.isPending}
+                    onClick={createDocument}
                   />
                 }
               >
@@ -161,13 +156,12 @@ export const Library = ({
         )}
       </div>
 
-      {createMode !== null && (
+      {isNamingFolder && (
         <CreateNameForm
-          key={createMode}
-          placeholder={createMode === 'folder' ? 'Folder name…' : 'Doc title…'}
-          onCreate={createMode === 'folder' ? createFolder : createDocument}
+          placeholder="Folder name…"
+          onCreate={createFolder}
           onError={report.failure}
-          onCancel={() => setCreateMode(null)}
+          onCancel={() => setIsNamingFolder(false)}
         />
       )}
       <FeedbackMessage feedback={feedback} className="my-4" />

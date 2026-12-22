@@ -3,6 +3,8 @@ import { filePath, type Document, type DocumentAttachment } from '@/shared/api'
 export const isTextDocument = ({ kind, mime }: Document): boolean =>
   kind === 'md' || kind === 'readme' || mime.startsWith('text/')
 
+export const isMarkdownDocument = ({ mime }: Document): boolean => mime.includes('markdown')
+
 export const isImage = ({ mime }: { mime: string }): boolean => mime.startsWith('image/')
 
 export const attachmentPath = (
@@ -26,7 +28,7 @@ export const withoutAttachment = (
   attachment: DocumentAttachment,
 ): string => {
   const path = RegExp.escape(attachmentPath(projectId, attachment))
-  return content.replaceAll(new RegExp(`!?\\[[^\\]]*\\]\\(${path}\\)`, 'g'), '')
+  return content.replaceAll(new RegExp(`!?\\[[^\\]]*\\]\\(${path}(?:\\s+"[^"]*")?\\)`, 'g'), '')
 }
 
 export interface DocumentDraft {

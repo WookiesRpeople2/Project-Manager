@@ -6,7 +6,12 @@ use crate::http::{
 };
 
 const API: &str = "https://discord.com/api/v10";
-pub const BOT_PERMISSIONS: u64 = 0x400 | 0x800;
+const EMBED_TITLE_LIMIT: usize = 256;
+const EMBED_FIELD_LIMIT: usize = 1024;
+const VIEW_CHANNEL: u64 = 0x400;
+const SEND_MESSAGES: u64 = 0x800;
+const EMBED_LINKS: u64 = 0x4000;
+pub const BOT_PERMISSIONS: u64 = VIEW_CHANNEL | SEND_MESSAGES | EMBED_LINKS;
 
 #[derive(Clone)]
 pub struct DiscordBot {
@@ -16,14 +21,51 @@ pub struct DiscordBot {
     interactions_key: Option<[u8; 32]>,
 }
 
-#[derive(Debug, Clone)]
-pub struct DiscordMessage {
-    pub content: String,
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiscordEmbed {
+    title: String,
+    url: String,
+    color: u32,
+    fields: Vec<EmbedField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct EmbedField {
+    name: &'static str,
+    value: String,
+    inline: bool,
+}
+
+impl DiscordEmbed {
+    pub fn new(title: &str, url: String, color: u32) -> Self {
+        Self {
+            title: truncate(title, EMBED_TITLE_LIMIT),
+            url,
+            color,
+            fields: Vec::new(),
+        }
+    }
+
+    pub fn field(mut self, name: &'static str, value: &str) -> Self {
+        self.fields.push(EmbedField {
+            name,
+            value: truncate(value, EMBED_FIELD_LIMIT),
+            inline: true,
+        });
+        self
+    }
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    text.chars().take(limit - 1).chain(['…']).collect()
 }
 
 #[derive(Serialize)]
 struct MessagePayload<'a> {
-    content: &'a str,
+    embeds: [&'a DiscordEmbed; 1],
 }
 
 #[derive(Serialize)]
@@ -136,14 +178,12 @@ impl DiscordBot {
         )
     }
 
-    pub async fn send_message(&self, channel_id: &str, message: &DiscordMessage) -> AppResult<()> {
+    pub async fn send_embed(&self, channel_id: &str, embed: &DiscordEmbed) -> AppResult<()> {
         let response = self
             .http
             .post(format!("{API}/channels/{channel_id}/messages"))
             .header("Authorization", format!("Bot {}", self.token))
-            .json(&MessagePayload {
-                content: &message.content,
-            })
+            .json(&MessagePayload { embeds: [embed] })
             .send()
             .await
             .map_err(|error| AppError::Internal(format!("discord send failed: {error}")))?;
@@ -352,4 +392,15 @@ pub async fn list_user_guilds(
         .into_iter()
         .map(|guild| (guild.id, guild.name))
         .collect())
+}
+
+#[cfg(test)]
+#[test]
+fn embed_text_stays_within_the_limits_discord_rejects_messages_over() {
+    let embed = DiscordEmbed::new(&"é".repeat(300), "https://pm.example".into(), 0)
+        .field("Project", &"é".repeat(2000));
+    assert_eq!(embed.title.chars().count(), EMBED_TITLE_LIMIT);
+    assert!(embed.title.ends_with('…'));
+    assert_eq!(embed.fields[0].value.chars().count(), EMBED_FIELD_LIMIT);
+    assert_eq!(truncate("short", EMBED_TITLE_LIMIT), "short");
 }

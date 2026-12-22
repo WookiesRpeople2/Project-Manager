@@ -175,7 +175,7 @@ export const EditTaskDrawer = ({
               </TabsContent>
               <TabsContent value="spec" className="grid gap-[0.9rem]">
                 <fieldset disabled={!canEdit} className="contents">
-                  <TaskSpecFields form={form} fields="spec" />
+                  <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
                 </fieldset>
               </TabsContent>
               <TabsContent value="docs">
