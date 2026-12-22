@@ -737,6 +737,29 @@ impl From<entities::users::Model> for User {
     }
 }
 
+impl
+    From<(
+        entities::task_comments::Model,
+        Option<entities::users::Model>,
+    )> for TaskComment
+{
+    fn from(
+        (comment, author): (
+            entities::task_comments::Model,
+            Option<entities::users::Model>,
+        ),
+    ) -> Self {
+        Self {
+            id: comment.id,
+            task_id: comment.task_id,
+            author_id: comment.author_id,
+            author_name: author.map(|author| author.name),
+            body: comment.body,
+            created_at: comment.created_at,
+        }
+    }
+}
+
 impl From<entities::tasks::Model> for Task {
     fn from(row: entities::tasks::Model) -> Self {
         Self {
