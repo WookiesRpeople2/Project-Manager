@@ -123,7 +123,7 @@ export interface paths {
         get: operations["current_user"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["delete_current_user"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1154,6 +1154,10 @@ export interface components {
             name: string;
             pinned?: boolean | null;
         };
+        DeleteAccountRequest: {
+            /** @description The account's own email, typed as confirmation. */
+            email: string;
+        };
         DiscordChannelOption: {
             id: string;
             name: string;
@@ -1826,6 +1830,7 @@ export type CreateRoadmapItemRequest = components['schemas']['CreateRoadmapItemR
 export type CreateSprintRequest = components['schemas']['CreateSprintRequest'];
 export type CreateTaskRequest = components['schemas']['CreateTaskRequest'];
 export type CreateTextDocumentRequest = components['schemas']['CreateTextDocumentRequest'];
+export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
 export type DiscordChannelOption = components['schemas']['DiscordChannelOption'];
 export type DiscordDestination = components['schemas']['DiscordDestination'];
 export type DiscordGuild = components['schemas']['DiscordGuild'];
@@ -2229,6 +2234,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_current_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Error */
