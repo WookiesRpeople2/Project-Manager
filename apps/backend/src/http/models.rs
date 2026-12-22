@@ -304,6 +304,12 @@ pub struct ConsumeMagicLinkRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct DeleteAccountRequest {
+    /// The account's own email, typed as confirmation.
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct ChangePasswordRequest {
     /// Required when the account already has a password.
     #[schema(required = false)]
