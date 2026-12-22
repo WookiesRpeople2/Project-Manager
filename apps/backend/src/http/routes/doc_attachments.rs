@@ -14,7 +14,7 @@ use crate::http::{
     models::{DocumentAttachment, OkResponse},
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json},
 };
@@ -64,7 +64,7 @@ pub async fn upload_attachment(
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<UploadAttachmentForm>,
 ) -> ApiResult<Json<DocumentAttachment>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
     let filename = form
@@ -115,7 +115,7 @@ pub async fn delete_attachment(
     user: AuthUser,
     Path((project_id, doc_id, attachment_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_document(&state, project_id, doc_id).await?;
 
     let Some(attachment) = attachments::Entity::find_by_id(attachment_id)

@@ -9,7 +9,7 @@ import {
   useUpdateTask,
   type TaskFormValues,
 } from '@/entities/task'
-import type { Feature, ProjectMember, Task } from '@/shared/api'
+import { useCanEdit, type Feature, type ProjectMember, type Task } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { Button } from '@/shared/ui/button'
@@ -49,6 +49,7 @@ export const EditTaskDrawer = ({
   const updateTask = useUpdateTask(projectId)
   const deleteTask = useDeleteTask(projectId)
   const confirm = useConfirm()
+  const canEdit = useCanEdit(projectId)
   const { feedback, report } = useFeedback()
   const { state: saveState, track } = useSaveState()
   const [sprintId, setSprintId] = useState(task.sprint_id)
@@ -125,6 +126,7 @@ export const EditTaskDrawer = ({
                 {(field) => (
                   <field.TextField
                     aria-label="Task title"
+                    disabled={!canEdit}
                     className="mt-[0.3rem] text-[1.15rem] font-[650]"
                   />
                 )}
@@ -144,32 +146,38 @@ export const EditTaskDrawer = ({
             <FeedbackMessage feedback={feedback} className="mx-4 mt-2" />
             <div className="min-h-0 flex-1 overflow-auto p-4">
               <TabsContent value="details" className="grid gap-[0.9rem]">
-                <TaskDetailsFields
-                  form={form}
-                  fields="details"
-                  features={features}
-                  members={members}
-                >
-                  <SprintSelect
-                    projectId={projectId}
-                    currentSprintId={task.sprint_id}
-                    value={sprintId}
-                    onChange={changeSprint}
-                  />
-                </TaskDetailsFields>
-                <div className="my-3 grid gap-[0.45rem]">
-                  {sprintId !== null && (
-                    <Button variant="outline" onClick={() => void removeFromSprint()}>
-                      Remove from sprint
+                <fieldset disabled={!canEdit} className="contents">
+                  <TaskDetailsFields
+                    form={form}
+                    fields="details"
+                    features={features}
+                    members={members}
+                  >
+                    <SprintSelect
+                      projectId={projectId}
+                      currentSprintId={task.sprint_id}
+                      value={sprintId}
+                      onChange={changeSprint}
+                    />
+                  </TaskDetailsFields>
+                </fieldset>
+                {canEdit && (
+                  <div className="my-3 grid gap-[0.45rem]">
+                    {sprintId !== null && (
+                      <Button variant="outline" onClick={() => void removeFromSprint()}>
+                        Remove from sprint
+                      </Button>
+                    )}
+                    <Button variant="destructive" onClick={() => void remove()}>
+                      Delete task
                     </Button>
-                  )}
-                  <Button variant="destructive" onClick={() => void remove()}>
-                    Delete task
-                  </Button>
-                </div>
+                  </div>
+                )}
               </TabsContent>
               <TabsContent value="spec" className="grid gap-[0.9rem]">
-                <TaskSpecFields form={form} fields="spec" />
+                <fieldset disabled={!canEdit} className="contents">
+                  <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
+                </fieldset>
               </TabsContent>
               <TabsContent value="comments">
                 <TaskComments

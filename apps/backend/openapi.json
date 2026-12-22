@@ -2640,6 +2640,55 @@
         }
       }
     },
+    "/api/projects/{project_id}/members/{user_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/mockups/{mockup_id}/raw": {
       "get": {
         "tags": [
@@ -5567,7 +5616,8 @@
         "type": "string",
         "enum": [
           "owner",
-          "member"
+          "member",
+          "viewer"
         ]
       },
       "MockupKind": {
@@ -5730,7 +5780,8 @@
           "id",
           "name",
           "slug",
-          "created_at"
+          "created_at",
+          "role"
         ],
         "properties": {
           "created_at": {
@@ -5743,6 +5794,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole",
+            "description": "The role of the user who asked."
           },
           "slug": {
             "type": "string"
@@ -6162,6 +6217,25 @@
                 "enum": [
                   "folder.updated"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "user_id",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "member.removed"
+                ]
+              },
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           },

@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Ellipsis, FolderInput, Maximize2, Minimize2, Pin, PinOff, Trash } from 'lucide-react'
 
-import { documentQueries, type Document } from '@/shared/api'
+import { documentQueries, useCanEdit, type Document } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import {
@@ -39,6 +39,7 @@ export const DocumentMenus = ({
   onBeforeRemove,
 }: Props) => {
   const { data: folders } = useSuspenseQuery(documentQueries.folders(projectId))
+  const canEdit = useCanEdit(projectId)
   const { update, togglePin, remove } = useDocumentMutations()
   const params = { path: { project_id: projectId, doc_id: document.id } }
   const options = { onError: report.failure }
@@ -69,48 +70,50 @@ export const DocumentMenus = ({
         </TooltipTrigger>
         <TooltipContent>{isFullscreen ? 'Exit full screen' : 'Full screen'}</TooltipContent>
       </Tooltip>
-      <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="outline" className="size-9" aria-label="More">
-                    <Ellipsis />
-                  </Button>
-                }
-              />
-            }
-          />
-          <TooltipContent>More</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent align="end">
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <FolderInput />
-              Move to
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent side="left">
-              <DropdownMenuRadioGroup value={document.folder_id} onValueChange={move}>
-                <DropdownMenuRadioItem value={null}>/</DropdownMenuRadioItem>
-                {folders.map(({ id, name }) => (
-                  <DropdownMenuRadioItem key={id} value={id}>
-                    {name}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuItem onClick={() => togglePin.mutate({ params }, options)}>
-            {document.pinned ? <PinOff /> : <Pin />}
-            {document.pinned ? 'Unpin' : 'Pin'}
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={removeDocument}>
-            <Trash />
-            Delete
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {canEdit && (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" className="size-9" aria-label="More">
+                      <Ellipsis />
+                    </Button>
+                  }
+                />
+              }
+            />
+            <TooltipContent>More</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end">
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <FolderInput />
+                Move to
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent side="left">
+                <DropdownMenuRadioGroup value={document.folder_id} onValueChange={move}>
+                  <DropdownMenuRadioItem value={null}>/</DropdownMenuRadioItem>
+                  {folders.map(({ id, name }) => (
+                    <DropdownMenuRadioItem key={id} value={id}>
+                      {name}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem onClick={() => togglePin.mutate({ params }, options)}>
+              {document.pinned ? <PinOff /> : <Pin />}
+              {document.pinned ? 'Unpin' : 'Pin'}
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onClick={removeDocument}>
+              <Trash />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   )
 }

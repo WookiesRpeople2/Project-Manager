@@ -100,7 +100,7 @@ async fn interact(
             tokio::spawn(async move {
                 let content = match execute(&state.tasks, &member.user.id, command).await {
                     Ok(content) => content,
-                    Err(AppError::NotFound | AppError::Forbidden) => "Project or task unavailable. Check the project ID, your membership, and the task number.".into(),
+                    Err(AppError::NotFound | AppError::Forbidden) => "Project or task unavailable. Check the project ID, that your role lets you edit, and the task number.".into(),
                     Err(AppError::Unauthorized) => "Connect your Discord account in Project Manager first.".into(),
                     Err(AppError::BadRequest(message)) => message,
                     Err(error) => {

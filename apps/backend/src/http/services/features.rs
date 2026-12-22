@@ -9,7 +9,7 @@ use crate::http::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateFeatureRequest, Feature},
-    services::projects::member_role,
+    services::projects::{check_editor, member_role},
 };
 
 const DEFAULT_COLOR: &str = "#0D9488";
@@ -50,7 +50,7 @@ impl Features {
         project: Uuid,
         body: CreateFeatureRequest,
     ) -> AppResult<Feature> {
-        self.check_member(user, project).await?;
+        check_editor(&self.db, project, user).await?;
         let name = body.name.trim();
         if name.is_empty() {
             return Err(AppError::BadRequest("name required".into()));

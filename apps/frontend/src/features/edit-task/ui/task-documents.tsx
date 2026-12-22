@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 
-import { $api, documentQueries, taskQueries } from '@/shared/api'
+import { $api, documentQueries, taskQueries, useCanEdit } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useAppForm } from '@/shared/ui/form'
 import { OptionSelect } from '@/shared/ui/option-select'
@@ -19,6 +19,7 @@ const defaultValues: { documentId: string | null } = { documentId: null }
 
 export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
   const queryClient = useQueryClient()
+  const canEdit = useCanEdit(projectId)
   const linkedQuery = taskQueries.documents(projectId, taskId)
   const linked = useQuery(linkedQuery)
   const all = useQuery(documentQueries.all(projectId))
@@ -49,31 +50,33 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
 
   return (
     <div className="grid gap-[0.9rem]">
-      <form.AppForm>
-        <form.FormElement className="flex items-center gap-[0.45rem]">
-          <form.AppField name="documentId">
-            {(field) => (
-              <OptionSelect
-                aria-label="Document to link"
-                value={field.state.value}
-                onValueChange={field.handleChange}
-                options={[
-                  { value: null, label: 'Link a document…' },
-                  ...linkable.map((document) => ({
-                    value: document.id,
-                    label: `${pinnedName(document)} (${document.kind})`,
-                  })),
-                ]}
-              />
-            )}
-          </form.AppField>
-          <form.Subscribe selector={({ values }) => values.documentId}>
-            {(documentId) => (
-              <form.SubmitButton disabled={documentId === null}>Link</form.SubmitButton>
-            )}
-          </form.Subscribe>
-        </form.FormElement>
-      </form.AppForm>
+      {canEdit && (
+        <form.AppForm>
+          <form.FormElement className="flex items-center gap-[0.45rem]">
+            <form.AppField name="documentId">
+              {(field) => (
+                <OptionSelect
+                  aria-label="Document to link"
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                  options={[
+                    { value: null, label: 'Link a document…' },
+                    ...linkable.map((document) => ({
+                      value: document.id,
+                      label: `${pinnedName(document)} (${document.kind})`,
+                    })),
+                  ]}
+                />
+              )}
+            </form.AppField>
+            <form.Subscribe selector={({ values }) => values.documentId}>
+              {(documentId) => (
+                <form.SubmitButton disabled={documentId === null}>Link</form.SubmitButton>
+              )}
+            </form.Subscribe>
+          </form.FormElement>
+        </form.AppForm>
+      )}
       {all.data?.length === 0 && (
         <p className="text-muted-foreground">
           No documents yet. Create one in{' '}
@@ -105,14 +108,16 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
               {pinnedName(document)}
               <small className="text-muted-foreground"> {document.kind}</small>
             </Link>
-            <Button
-              variant="outline"
-              onClick={() =>
-                unlink.mutate({ params: { path: { ...path, document_id: document.id } } })
-              }
-            >
-              Unlink
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  unlink.mutate({ params: { path: { ...path, document_id: document.id } } })
+                }
+              >
+                Unlink
+              </Button>
+            )}
           </li>
         ))}
       </ul>

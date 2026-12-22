@@ -641,6 +641,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["remove_member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/mockups/{mockup_id}/raw": {
         parameters: {
             query?: never;
@@ -1265,7 +1281,7 @@ export interface components {
             email: string;
         };
         /** @enum {string} */
-        MemberRole: "owner" | "member";
+        MemberRole: "owner" | "member" | "viewer";
         /** @enum {string} */
         MockupKind: "html" | "iframe" | "file";
         MoveTaskRequest: {
@@ -1318,6 +1334,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description The role of the user who asked. */
+            role: components["schemas"]["MemberRole"];
             slug: string;
         };
         ProjectBoard: {
@@ -1420,6 +1438,11 @@ export interface components {
             folder: components["schemas"]["DocFolder"];
             /** @enum {string} */
             type: "folder.updated";
+        } | {
+            /** @enum {string} */
+            type: "member.removed";
+            /** Format: uuid */
+            user_id: string;
         } | {
             mockup: components["schemas"]["TaskMockup"];
             /** Format: uuid */
@@ -3705,6 +3728,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMemberView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
                 };
             };
             /** @description Error */

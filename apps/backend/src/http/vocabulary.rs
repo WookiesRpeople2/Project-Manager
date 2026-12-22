@@ -83,5 +83,12 @@ text_enum!(SprintStatus { Planned => "planned", Active => "active", Completed =>
 text_enum!(RoadmapStatus { Planned => "planned", InProgress => "in_progress", Done => "done" });
 text_enum!(MockupKind { Html => "html", Iframe => "iframe", File => "file" });
 text_enum!(DocumentKind { Readme => "readme", Pdf => "pdf", Md => "md", Other => "other" });
-text_enum!(MemberRole { Owner => "owner", Member => "member" });
+text_enum!(MemberRole { Owner => "owner", Member => "member", Viewer => "viewer" });
+
+impl MemberRole {
+    pub fn can_edit(self) -> bool {
+        self != Self::Viewer
+    }
+}
+
 text_enum!(DiscordTargetKind { Channel => "channel", Dm => "dm" });

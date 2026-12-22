@@ -27,7 +27,7 @@ use crate::http::{
     vocabulary::DocumentKind,
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::{Binary, Form, Json, Query},
 };
@@ -133,7 +133,7 @@ pub async fn upload_document(
     Path(project_id): Path<Uuid>,
     Form(form): Form<UploadDocumentForm>,
 ) -> ApiResult<Json<Document>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let UploadDocumentForm {
         file,
         name,
@@ -189,7 +189,7 @@ pub async fn create_text_document(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateTextDocumentRequest>,
 ) -> ApiResult<Json<Document>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()).into());
@@ -239,7 +239,7 @@ pub async fn update_document(
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateDocumentRequest>,
 ) -> ApiResult<Json<Document>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let existing = documents::Entity::find_by_id(doc_id)
         .filter(documents::Column::ProjectId.eq(project_id))
         .one(&state.db)
@@ -293,7 +293,7 @@ pub async fn toggle_pin(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Document>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let doc = documents::Entity::update_many()
         .col_expr(documents::Column::Pinned, Expr::cust("NOT pinned"))
         .filter(documents::Column::Id.eq(doc_id))
@@ -324,7 +324,7 @@ pub async fn delete_document(
     user: AuthUser,
     Path((project_id, doc_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let Some(doc) = find_document(&state, project_id, doc_id).await? else {
         return Err(AppError::NotFound.into());
     };

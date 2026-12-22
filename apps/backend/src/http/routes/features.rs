@@ -10,7 +10,7 @@ use crate::http::{
     models::{CreateFeatureRequest, Feature, OkResponse, UpdateFeatureRequest},
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -47,7 +47,7 @@ pub async fn update_feature(
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateFeatureRequest>,
 ) -> ApiResult<Json<Feature>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let item = update_where(
         &state.db,
         features::ActiveModel {
@@ -83,7 +83,7 @@ pub async fn delete_feature(
     user: AuthUser,
     Path((project_id, feature_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let res = features::Entity::delete_many()
         .filter(features::Column::Id.eq(feature_id))
         .filter(features::Column::ProjectId.eq(project_id))

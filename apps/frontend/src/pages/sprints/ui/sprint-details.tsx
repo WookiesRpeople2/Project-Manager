@@ -1,4 +1,4 @@
-import type { SprintDetail } from '@/shared/api'
+import { useCanEdit, type SprintDetail } from '@/shared/api'
 import { formatRange } from '@/shared/lib/date-range'
 import { pluralize } from '@/shared/lib/pluralize'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
@@ -19,7 +19,8 @@ interface Props {
 }
 
 export const SprintDetails = ({ projectId, sprint, taskCount, report, onSelect }: Props) => {
-  const isReadOnly = sprint.status === 'completed'
+  const canEdit = useCanEdit(projectId)
+  const isReadOnly = sprint.status === 'completed' || !canEdit
 
   return (
     <div className="grid w-[min(720px,100%)] gap-[1.9rem]">

@@ -24,7 +24,7 @@ use crate::http::{
     vocabulary::MemberRole,
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -74,11 +74,11 @@ pub async fn get_project(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<ProjectBoard>> {
-    require_member(&state, project_id, user.id).await?;
+    let role = require_member(&state, project_id, user.id).await?;
     let project = projects::Entity::find_by_id(project_id)
         .one(&state.db)
         .await?
-        .map(Project::from)
+        .map(|project| Project::from((project, role)))
         .ok_or(AppError::NotFound)?;
 
     let columns = columns_of(&state.db, project_id).await?;
@@ -136,7 +136,7 @@ pub async fn update_project(
         }
         None => project,
     };
-    let project = Project::from(project);
+    let project = Project::from((project, role));
     Ok(Json(project))
 }
 
@@ -158,39 +158,26 @@ pub async fn add_member(
     Path(project_id): Path<Uuid>,
     Json(body): Json<AddMemberRequest>,
 ) -> ApiResult<Json<ProjectMemberView>> {
-    let role = require_member(&state, project_id, user.id).await?;
-    if role != MemberRole::Owner {
-        return Err(AppError::Forbidden.into());
-    }
-    let member_role = body.role.unwrap_or(MemberRole::Member);
-    let target = users::Entity::find()
-        .filter(users::Column::Email.eq(body.email.trim().to_lowercase()))
-        .one(&state.db)
-        .await?
-        .ok_or(AppError::BadRequest("user not found".into()))?;
+    Ok(Json(
+        state.projects.set_member(user.id, project_id, body).await?,
+    ))
+}
 
-    project_members::Entity::insert(project_members::ActiveModel {
-        project_id: Set(project_id),
-        user_id: Set(target.id),
-        role: Set(member_role),
-    })
-    .on_conflict(
-        sea_orm::sea_query::OnConflict::columns([
-            project_members::Column::ProjectId,
-            project_members::Column::UserId,
-        ])
-        .update_column(project_members::Column::Role)
-        .to_owned(),
-    )
-    .exec_without_returning(&state.db)
-    .await?;
-
-    Ok(Json(ProjectMemberView {
-        user_id: target.id,
-        email: target.email,
-        name: target.name,
-        role: member_role,
-    }))
+#[utoipa::path(
+    delete,
+    path = "/api/projects/{project_id}/members/{user_id}",
+    tag = "projects"
+)]
+pub async fn remove_member(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((project_id, user_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<OkResponse>> {
+    state
+        .projects
+        .remove_member(user.id, project_id, user_id)
+        .await?;
+    Ok(Json(OkResponse { ok: true }))
 }
 
 #[utoipa::path(post, path = "/api/projects/{project_id}/columns", tag = "projects")]
@@ -219,7 +206,7 @@ pub async fn update_column(
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateColumnRequest>,
 ) -> ApiResult<Json<BoardColumn>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     if body.name.is_none() && body.position.is_none() {
         return Err(AppError::BadRequest("name or position required".into()).into());
     }
@@ -267,7 +254,7 @@ pub async fn delete_column(
     user: AuthUser,
     Path((project_id, column_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let tx = state.db.begin().await?;
     lock_for_column_change(&tx, project_id).await?;
     board_columns::Entity::find_by_id(column_id)

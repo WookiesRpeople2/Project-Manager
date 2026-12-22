@@ -14,7 +14,7 @@ use crate::http::{
     vocabulary::RoadmapStatus,
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -60,7 +60,7 @@ pub async fn create_roadmap_item(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateRoadmapItemRequest>,
 ) -> ApiResult<Json<RoadmapItem>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let title = body.title.trim();
     if title.is_empty() {
         return Err(AppError::BadRequest("title required".into()).into());
@@ -116,7 +116,7 @@ pub async fn update_roadmap_item(
     Path((project_id, item_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateRoadmapItemRequest>,
 ) -> ApiResult<Json<RoadmapItem>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
 
     let existing = roadmap_items::Entity::find_by_id(item_id)
         .filter(roadmap_items::Column::ProjectId.eq(project_id))
@@ -180,7 +180,7 @@ pub async fn delete_roadmap_item(
     user: AuthUser,
     Path((project_id, item_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let res = roadmap_items::Entity::delete_many()
         .filter(roadmap_items::Column::Id.eq(item_id))
         .filter(roadmap_items::Column::ProjectId.eq(project_id))

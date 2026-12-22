@@ -12,7 +12,7 @@ use crate::http::{
     models::{Document, OkResponse},
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -81,7 +81,7 @@ pub async fn link_document(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<LinkDocumentRequest>,
 ) -> ApiResult<Json<Document>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     ensure_document(&state, project_id, body.document_id).await?;
 
@@ -119,7 +119,7 @@ pub async fn unlink_document(
     user: AuthUser,
     Path((project_id, task_id, document_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
 
     let res = task_documents::Entity::delete_many()

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     github::{account, commits},
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::models::{Commit, SyncCommitsResponse, TaskCommitCount},
     http::state::AppState,
     http::Json,
@@ -46,7 +46,7 @@ pub async fn sync_commits(
     user: AuthUser,
     Path(project_id): Path<Uuid>,
 ) -> ApiResult<Json<SyncCommitsResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let user_token = account::user_token(&state.db, user.id).await?;
     Ok(Json(
         commits::sync(&state.db, &state.events, project_id, user_token.as_deref()).await?,

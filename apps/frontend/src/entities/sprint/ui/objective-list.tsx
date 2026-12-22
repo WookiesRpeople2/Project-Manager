@@ -6,7 +6,7 @@ import { Checkbox } from '@/shared/ui/checkbox'
 interface Props {
   objectives: readonly SprintObjective[]
   emptyText: string
-  onToggle: (objective: SprintObjective) => void
+  onToggle?: (objective: SprintObjective) => void
   renderAction?: (objective: SprintObjective) => ReactNode
 }
 
@@ -27,7 +27,8 @@ export const ObjectiveList = ({ objectives, emptyText, onToggle, renderAction }:
           <Checkbox
             id={`objective-${objective.id}`}
             checked={objective.done}
-            onCheckedChange={() => onToggle(objective)}
+            disabled={onToggle === undefined}
+            onCheckedChange={() => onToggle?.(objective)}
           />
           <span className="truncate">{objective.title}</span>
         </label>

@@ -1,6 +1,7 @@
 import { getRouteApi } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
+import { useCanEdit } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 
@@ -16,6 +17,7 @@ const route = getRouteApi('/_authed/projects/$projectId/settings')
 
 export const SettingsPage = () => {
   const { projectId } = route.useParams()
+  const canEdit = useCanEdit(projectId)
   const search = route.useSearch()
   const navigate = route.useNavigate()
   const [initialFeedback] = useState(() => oauthFeedback(search))
@@ -30,10 +32,10 @@ export const SettingsPage = () => {
       <h1 className="mb-3 text-xl font-semibold">Project settings</h1>
       {feedback && <FeedbackMessage className="mb-3" feedback={feedback} />}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="grid min-w-0 gap-3">
+        <fieldset disabled={!canEdit} className="grid min-w-0 gap-3">
           <WorkflowColumns projectId={projectId} report={report} />
           <Repositories projectId={projectId} report={report} />
-        </div>
+        </fieldset>
         <div className="grid min-w-0 gap-3">
           <SprintAutomation key={projectId} projectId={projectId} report={report} />
           <IntegrationsLink projectId={projectId} />

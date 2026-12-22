@@ -49,12 +49,14 @@ pub struct User {
     pub has_password: bool,
 }
 
-#[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
     pub created_at: DateTime<Utc>,
+    /// The role of the user who asked.
+    pub role: MemberRole,
 }
 
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
@@ -710,7 +712,6 @@ macro_rules! from_entity {
 }
 
 from_entity! {
-    Project from projects { id, name, slug, created_at }
     BoardColumn from board_columns { id, project_id, name, position, created_at }
     Feature from features { id, project_id, name, description, color, created_at }
     Sprint from sprints {
@@ -739,6 +740,18 @@ impl From<entities::users::Model> for User {
             name: row.name,
             created_at: row.created_at,
             has_password: row.password_hash.is_some(),
+        }
+    }
+}
+
+impl From<(entities::projects::Model, MemberRole)> for Project {
+    fn from((row, role): (entities::projects::Model, MemberRole)) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            slug: row.slug,
+            created_at: row.created_at,
+            role,
         }
     }
 }

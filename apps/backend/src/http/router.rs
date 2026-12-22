@@ -60,6 +60,7 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::projects::list_members,
             routes::projects::add_member
         ))
+        .routes(routes!(routes::projects::remove_member))
         .routes(routes!(routes::projects::create_column))
         .routes(routes!(
             routes::projects::update_column,

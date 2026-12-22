@@ -1,14 +1,18 @@
 use sea_orm::{
-    sea_query::LockType, ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection,
-    EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
+    sea_query::{Expr, LockType},
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use uuid::Uuid;
 
 use crate::http::{
-    entities::{board_columns, project_integrations, project_members, projects},
+    entities::{board_columns, project_integrations, project_members, projects, tasks, users},
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
-    models::{BoardColumn, CreateColumnRequest, CreateProjectRequest, Project},
+    models::{
+        AddMemberRequest, BoardColumn, CreateColumnRequest, CreateProjectRequest, Project,
+        ProjectMemberView,
+    },
     vocabulary::MemberRole,
 };
 
@@ -33,14 +37,14 @@ impl Projects {
     }
 
     pub async fn list(&self, user: Uuid) -> AppResult<Vec<Project>> {
-        Ok(projects::Entity::find()
-            .inner_join(project_members::Entity)
+        Ok(project_members::Entity::find()
+            .find_also_related(projects::Entity)
             .filter(project_members::Column::UserId.eq(user))
             .order_by_desc(projects::Column::CreatedAt)
             .all(&self.db)
             .await?
             .into_iter()
-            .map(Project::from)
+            .filter_map(|(member, project)| Some(Project::from((project?, member.role))))
             .collect())
     }
 
@@ -81,7 +85,7 @@ impl Projects {
         .insert(&tx)
         .await?;
         tx.commit().await?;
-        Ok(project.into())
+        Ok((project, MemberRole::Owner).into())
     }
 
     pub async fn columns(&self, user: Uuid, project: Uuid) -> AppResult<Vec<BoardColumn>> {
@@ -95,7 +99,7 @@ impl Projects {
         project: Uuid,
         body: CreateColumnRequest,
     ) -> AppResult<BoardColumn> {
-        self.check_member(user, project).await?;
+        check_editor(&self.db, project, user).await?;
         let name = validate_column_name(&body.name)?;
         let tx = self.db.begin().await?;
         lock_for_column_change(&tx, project).await?;
@@ -128,6 +132,106 @@ impl Projects {
             },
         );
         Ok(column)
+    }
+}
+
+impl Projects {
+    async fn check_owner(&self, user: Uuid, project: Uuid) -> AppResult<()> {
+        if member_role(&self.db, project, user).await? != Some(MemberRole::Owner) {
+            return Err(AppError::Forbidden);
+        }
+        Ok(())
+    }
+
+    /// Adds a member, or changes the role of an existing one when the request names a role.
+    pub async fn set_member(
+        &self,
+        user: Uuid,
+        project: Uuid,
+        body: AddMemberRequest,
+    ) -> AppResult<ProjectMemberView> {
+        self.check_owner(user, project).await?;
+        let target = users::Entity::find()
+            .filter(users::Column::Email.eq(body.email.trim().to_lowercase()))
+            .one(&self.db)
+            .await?
+            .ok_or_else(|| AppError::BadRequest("user not found".into()))?;
+
+        let tx = self.db.begin().await?;
+        lock_members(&tx, project).await?;
+        let current = member_role(&tx, project, target.id).await?;
+        let role = body.role.or(current).unwrap_or(MemberRole::Member);
+        let member = project_members::ActiveModel {
+            project_id: Set(project),
+            user_id: Set(target.id),
+            role: Set(role),
+        };
+        if current.is_some() {
+            member.update(&tx).await?;
+        } else {
+            member.insert(&tx).await?;
+        }
+        require_an_owner(&tx, project).await?;
+        tx.commit().await?;
+        Ok(ProjectMemberView {
+            user_id: target.id,
+            email: target.email,
+            name: target.name,
+            role,
+        })
+    }
+
+    pub async fn remove_member(&self, user: Uuid, project: Uuid, target: Uuid) -> AppResult<()> {
+        self.check_owner(user, project).await?;
+        let tx = self.db.begin().await?;
+        lock_members(&tx, project).await?;
+        let removed = project_members::Entity::delete_by_id((project, target))
+            .exec(&tx)
+            .await?;
+        if removed.rows_affected == 0 {
+            return Err(AppError::NotFound);
+        }
+        require_an_owner(&tx, project).await?;
+        tasks::Entity::update_many()
+            .col_expr(tasks::Column::AssigneeId, Expr::value(None::<Uuid>))
+            .filter(tasks::Column::ProjectId.eq(project))
+            .filter(tasks::Column::AssigneeId.eq(target))
+            .exec(&tx)
+            .await?;
+        tx.commit().await?;
+        self.events
+            .broadcast(project, ProjectEvent::MemberRemoved { user_id: target });
+        Ok(())
+    }
+}
+
+async fn lock_members(db: &impl ConnectionTrait, project: Uuid) -> AppResult<()> {
+    projects::Entity::find_by_id(project)
+        .lock(LockType::Update)
+        .one(db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(())
+}
+
+async fn require_an_owner(db: &impl ConnectionTrait, project: Uuid) -> AppResult<()> {
+    let owners = project_members::Entity::find()
+        .filter(project_members::Column::ProjectId.eq(project))
+        .filter(project_members::Column::Role.eq(MemberRole::Owner))
+        .count(db)
+        .await?;
+    if owners == 0 {
+        return Err(AppError::BadRequest(
+            "a project needs at least one owner".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub async fn check_editor(db: &impl ConnectionTrait, project: Uuid, user: Uuid) -> AppResult<()> {
+    match member_role(db, project, user).await? {
+        Some(role) if role.can_edit() => Ok(()),
+        _ => Err(AppError::Forbidden),
     }
 }
 

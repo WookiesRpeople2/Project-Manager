@@ -145,3 +145,11 @@ pub async fn require_member(
 ) -> Result<MemberRole, AppError> {
     state.tasks.member_role(user_id, project_id).await
 }
+
+pub async fn require_editor(
+    state: &AppState,
+    project_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), AppError> {
+    state.tasks.check_editor(user_id, project_id).await
+}
