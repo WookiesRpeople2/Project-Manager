@@ -156,13 +156,23 @@ interface Props {
   features: readonly Feature[]
   assignee: ProjectMember | undefined
   commitCount: number
+  isDraggable: boolean
   onOpen: () => void
   onDelete?: () => void
 }
 
-export const TaskCard = ({ task, features, assignee, commitCount, onOpen, onDelete }: Props) => {
+export const TaskCard = ({
+  task,
+  features,
+  assignee,
+  commitCount,
+  isDraggable,
+  onOpen,
+  onDelete,
+}: Props) => {
   const { attributes, listeners, setNodeRef, isDragging } = useSortable({
     id: task.id,
+    disabled: !isDraggable,
     animateLayoutChanges: () => false,
   })
 
@@ -176,11 +186,12 @@ export const TaskCard = ({ task, features, assignee, commitCount, onOpen, onDele
       onOpen={onOpen}
       onDelete={onDelete}
       className={cn(
-        'group/card relative cursor-grab touch-manipulation transition-transform duration-150 ease-[var(--ease-out)] [-webkit-touch-callout:none] hover:border-border-strong active:scale-[0.98] motion-reduce:active:scale-100',
+        'group/card relative touch-manipulation transition-transform duration-150 ease-[var(--ease-out)] [-webkit-touch-callout:none] hover:border-border-strong active:scale-[0.98] motion-reduce:active:scale-100',
+        isDraggable && 'cursor-grab',
         isDragging && 'pointer-events-none opacity-0',
       )}
-      {...attributes}
-      {...listeners}
+      {...(isDraggable ? attributes : {})}
+      {...(isDraggable ? listeners : {})}
     />
   )
 }

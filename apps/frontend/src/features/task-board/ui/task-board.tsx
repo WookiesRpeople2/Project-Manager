@@ -182,6 +182,7 @@ export const TaskBoard = ({
       features={task.feature_ids.flatMap((id) => featuresById.get(id) ?? [])}
       assignee={task.assignee_id === null ? undefined : membersById.get(task.assignee_id)}
       commitCount={commitCounts.get(task.id) ?? 0}
+      isDraggable={onMove !== undefined}
       onOpen={() => onOpenTask(task)}
       onDelete={onDeleteTask && (() => onDeleteTask(task))}
     />

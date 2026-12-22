@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { $api, accountQueries, taskQueries, type ProjectMember } from '@/shared/api'
+import { $api, accountQueries, taskQueries, useCanEdit, type ProjectMember } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { useConfirm } from '@/shared/ui/confirm'
 import { useAppForm } from '@/shared/ui/form'
@@ -20,6 +20,7 @@ interface Props {
 export const TaskComments = ({ projectId, taskId, members, onError }: Props) => {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const canEdit = useCanEdit(projectId)
   const { data: user } = useSuspenseQuery(accountQueries.currentUser())
   const commentsQuery = taskQueries.comments(projectId, taskId)
   const { data: comments = [], isSuccess } = useQuery(commentsQuery)
@@ -70,7 +71,7 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
                   {dateTime.format(new Date(created_at))}
                 </time>
               </p>
-              {(author_id === user.id || isOwner) && (
+              {canEdit && (author_id === user.id || isOwner) && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -85,22 +86,24 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
           </li>
         ))}
       </ul>
-      <form.AppForm>
-        <form.FormElement className="grid gap-2">
-          <form.AppField name="body">
-            {(field) => (
-              <field.TextareaField
-                label="Add a comment"
-                rows={3}
-                placeholder="Markdown works here"
-              />
-            )}
-          </form.AppField>
-          <form.SubmitButton className="justify-self-end" pendingLabel="Commenting…">
-            Comment
-          </form.SubmitButton>
-        </form.FormElement>
-      </form.AppForm>
+      {canEdit && (
+        <form.AppForm>
+          <form.FormElement className="grid gap-2">
+            <form.AppField name="body">
+              {(field) => (
+                <field.TextareaField
+                  label="Add a comment"
+                  rows={3}
+                  placeholder="Markdown works here"
+                />
+              )}
+            </form.AppField>
+            <form.SubmitButton className="justify-self-end" pendingLabel="Commenting…">
+              Comment
+            </form.SubmitButton>
+          </form.FormElement>
+        </form.AppForm>
+      )}
     </div>
   )
 }

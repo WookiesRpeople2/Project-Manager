@@ -2,7 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { projectQueries, sprintQueries } from '@/shared/api'
+import { projectQueries, sprintQueries, useCanEdit } from '@/shared/api'
 import { downloadBlob } from '@/shared/lib/download-blob'
 import { pluralize } from '@/shared/lib/pluralize'
 import { useFeedback } from '@/shared/lib/use-feedback'
@@ -24,6 +24,7 @@ export const RoadmapPage = () => {
   const { data: items } = useSuspenseQuery(projectQueries.roadmap(projectId))
   const { data: sprints } = useSuspenseQuery(sprintQueries.list(projectId))
   const { feedback, report } = useFeedback()
+  const canEdit = useCanEdit(projectId)
   const [isCreating, setIsCreating] = useState(false)
   const [animateCreateForm, setAnimateCreateForm] = useState(false)
   const [isGanttShown, setIsGanttShown] = useState(false)
@@ -65,17 +66,19 @@ export const RoadmapPage = () => {
           </div>
           <div className="relative z-1 flex flex-wrap gap-[0.6rem] max-[800px]:*:flex-1">
             <Button onClick={generateGantt}>Generate Gantt</Button>
-            <Button
-              variant="outline"
-              className="border-white aria-expanded:border-white"
-              aria-expanded={isCreating}
-              onClick={(event) => {
-                setAnimateCreateForm(event.detail > 0)
-                setIsCreating((isOpen) => !isOpen)
-              }}
-            >
-              {isCreating ? 'Cancel' : '+ Milestone'}
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                className="border-white aria-expanded:border-white"
+                aria-expanded={isCreating}
+                onClick={(event) => {
+                  setAnimateCreateForm(event.detail > 0)
+                  setIsCreating((isOpen) => !isOpen)
+                }}
+              >
+                {isCreating ? 'Cancel' : '+ Milestone'}
+              </Button>
+            )}
           </div>
         </section>
 

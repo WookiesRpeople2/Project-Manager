@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-import { documentQueries, type DocumentAttachment } from '@/shared/api'
+import { documentQueries, useCanEdit, type DocumentAttachment } from '@/shared/api'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { useAppForm } from '@/shared/ui/form'
+import { Markdown } from '@/shared/ui/markdown'
 import { MarkdownEditor, type MarkdownEditorHandle } from '@/shared/ui/markdown-editor'
 import { SaveStatus } from '@/shared/ui/save-status'
 
@@ -31,6 +32,7 @@ interface Props extends DocumentViewerProps {
 export const TextDocument = ({ initialContent, ...props }: Props) => {
   const { projectId, document, isNew, report } = props
   const { data: attachments = [] } = useQuery(documentQueries.attachments(projectId, document.id))
+  const canEdit = useCanEdit(projectId)
   const { update } = useDocumentMutations()
   const attachmentMutations = useAttachmentMutations(projectId, document.id)
   const { state: saveState, track } = useSaveState()
@@ -106,10 +108,12 @@ export const TextDocument = ({ initialContent, ...props }: Props) => {
   return (
     <form.AppForm>
       <DocumentToolbar title={<SaveStatus state={saveState} className="text-left" />}>
-        <AttachButtons
-          isPending={attachmentMutations.upload.isPending}
-          onSelect={(file) => void attach(file)}
-        />
+        {canEdit && (
+          <AttachButtons
+            isPending={attachmentMutations.upload.isPending}
+            onSelect={(file) => void attach(file)}
+          />
+        )}
         <DocumentMenus
           {...props}
           onBeforeRemove={() => {
@@ -123,6 +127,7 @@ export const TextDocument = ({ initialContent, ...props }: Props) => {
             <field.TextField
               aria-label="Document title"
               placeholder="Untitled"
+              readOnly={!canEdit}
               className="mb-3 h-auto rounded-none border-none bg-transparent px-0 py-1 text-[2rem] leading-tight font-bold tracking-[-0.03em] min-[721px]:pl-[5.25rem]"
               autoFocus={isNew}
               onFocus={(event) => isNew && event.target.select()}
@@ -135,8 +140,16 @@ export const TextDocument = ({ initialContent, ...props }: Props) => {
           )}
         </form.AppField>
         <form.AppField name="content">
-          {(field) =>
-            isMarkdown ? (
+          {(field) => {
+            if (!isMarkdown) {
+              return (
+                <PlainTextEditor
+                  value={field.state.value}
+                  onChange={canEdit ? field.handleChange : undefined}
+                />
+              )
+            }
+            return canEdit ? (
               <MarkdownEditor
                 ref={editor}
                 label="Document content"
@@ -148,15 +161,17 @@ export const TextDocument = ({ initialContent, ...props }: Props) => {
                 onImage={uploadImage}
               />
             ) : (
-              <PlainTextEditor value={field.state.value} onChange={field.handleChange} />
+              <Markdown className="markdown-document min-h-0 w-full flex-1 px-0 min-[721px]:pl-[5.25rem]">
+                {field.state.value}
+              </Markdown>
             )
-          }
+          }}
         </form.AppField>
         <AttachmentList
           projectId={projectId}
           attachments={attachments}
-          onInsert={isMarkdown ? insert : undefined}
-          onRemove={(attachment) => void detach(attachment)}
+          onInsert={canEdit && isMarkdown ? insert : undefined}
+          onRemove={canEdit ? (attachment) => void detach(attachment) : undefined}
         />
       </div>
     </form.AppForm>

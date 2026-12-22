@@ -79,13 +79,20 @@ impl Tasks {
         Ok(())
     }
 
+    pub async fn check_editor(&self, user: Uuid, project: Uuid) -> AppResult<()> {
+        if !self.member_role(user, project).await?.can_edit() {
+            return Err(AppError::Forbidden);
+        }
+        Ok(())
+    }
+
     pub async fn create(
         &self,
         user: Uuid,
         project: Uuid,
         mut body: CreateTaskRequest,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         if body.title.trim().is_empty() {
             return Err(AppError::BadRequest("title required".into()));
         }
@@ -109,7 +116,7 @@ impl Tasks {
         id: Uuid,
         body: UpdateTaskRequest,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         let before = self.repository.fetch_task(project, id).await?;
         let task = self.repository.update(project, id, body).await?;
         self.record_change(user, Some(&before), Some(&task)).await;
@@ -126,7 +133,7 @@ impl Tasks {
         column: Uuid,
         position: Option<f64>,
     ) -> AppResult<Task> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         let before = self.repository.fetch_task(project, id).await?;
         let task = self
             .repository
@@ -139,7 +146,7 @@ impl Tasks {
     }
 
     pub async fn delete(&self, user: Uuid, project: Uuid, id: Uuid) -> AppResult<()> {
-        self.check_member(user, project).await?;
+        self.check_editor(user, project).await?;
         let task = self.repository.fetch_task(project, id).await?;
         // Recorded first because deleting the task forgets who watched it.
         self.record_change(user, Some(&task), None).await;

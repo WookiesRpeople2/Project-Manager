@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { ObjectiveList, useToggleObjective } from '@/entities/sprint'
-import { $api, sprintQueries, type SprintDetail } from '@/shared/api'
+import { $api, sprintQueries, useCanEdit, type SprintDetail } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { useAppForm } from '@/shared/ui/form'
@@ -19,6 +19,7 @@ interface Props {
 
 export const SprintObjectives = ({ projectId, sprint, isReadOnly, report }: Props) => {
   const queryClient = useQueryClient()
+  const canEdit = useCanEdit(projectId)
   const refresh = () => queryClient.invalidateQueries(sprintQueries.list(projectId))
   const path = { project_id: projectId, sprint_id: sprint.id }
   const toggle = useToggleObjective(projectId, report.failure)
@@ -57,7 +58,7 @@ export const SprintObjectives = ({ projectId, sprint, isReadOnly, report }: Prop
       <ObjectiveList
         objectives={sprint.objectives}
         emptyText="No objectives yet."
-        onToggle={toggle}
+        onToggle={canEdit ? toggle : undefined}
         renderAction={
           isReadOnly
             ? undefined

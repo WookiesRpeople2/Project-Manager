@@ -373,7 +373,9 @@ fn tool_result(content: Value, is_error: bool) -> Value {
 
 fn tool_error_message(error: AppError) -> String {
     match error {
-        AppError::Forbidden => "forbidden: you are not a member of this project".into(),
+        AppError::Forbidden => {
+            "forbidden: you are not a member of this project, or your role is read-only".into()
+        }
         AppError::Db(_) | AppError::Anyhow(_) | AppError::Internal(_) => {
             tracing::error!("mcp tool failed: {error}");
             "internal error".into()

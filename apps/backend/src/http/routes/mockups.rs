@@ -15,7 +15,7 @@ use crate::http::{
     vocabulary::MockupKind,
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::{Form, Json},
 };
@@ -65,7 +65,7 @@ pub async fn create_iframe_mockup(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateIframeMockupRequest>,
 ) -> ApiResult<Json<TaskMockup>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     if body.url.trim().is_empty() {
         return Err(AppError::BadRequest("url required".into()).into());
@@ -108,7 +108,7 @@ pub async fn upload_mockup(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<UploadMockupForm>,
 ) -> ApiResult<Json<TaskMockup>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
 
     let title = form.title.unwrap_or_else(|| "Mockup".into());
@@ -164,7 +164,7 @@ pub async fn delete_mockup(
     user: AuthUser,
     Path((project_id, task_id, mockup_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     ensure_task(&state, project_id, task_id).await?;
     let res = task_mockups::Entity::delete_many()
         .filter(task_mockups::Column::Id.eq(mockup_id))

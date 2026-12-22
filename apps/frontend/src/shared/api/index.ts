@@ -8,6 +8,7 @@ export {
   sprintQueries,
   taskQueries,
 } from './queries'
+export { useCanEdit, useProjectRole } from './use-project-role'
 export { useProjectSocket } from './use-project-socket'
 export type {
   BoardColumn,
@@ -18,6 +19,7 @@ export type {
   Document,
   DocumentAttachment,
   Feature,
+  MemberRole,
   Project,
   ProjectBoard,
   ProjectEvent,

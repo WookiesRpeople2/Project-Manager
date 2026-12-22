@@ -5,7 +5,7 @@ use sea_orm::{
 use uuid::Uuid;
 
 use crate::http::{
-    auth::{require_member, AuthUser},
+    auth::{require_editor, require_member, AuthUser},
     entities::{task_comments, users},
     error::AppError,
     events::ProjectEvent,
@@ -54,7 +54,7 @@ pub async fn create_comment(
     Path((project_id, task_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateCommentRequest>,
 ) -> ApiResult<Json<TaskComment>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let task = Task::from(find_task(&state.db, project_id, task_id).await?);
     let text = body.body.trim();
     if !(1..=MAX_COMMENT_LENGTH).contains(&text.chars().count()) {
@@ -92,6 +92,7 @@ pub async fn delete_comment(
     user: AuthUser,
     Path((project_id, task_id, comment_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
+    require_editor(&state, project_id, user.id).await?;
     let role = require_member(&state, project_id, user.id).await?;
     find_task(&state.db, project_id, task_id).await?;
     let comment = task_comments::Entity::find_by_id(comment_id)

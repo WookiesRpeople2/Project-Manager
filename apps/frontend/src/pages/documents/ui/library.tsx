@@ -2,7 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { Download, FilePlus, FolderPlus, LoaderCircle, Upload } from 'lucide-react'
 import { useState } from 'react'
 
-import { documentQueries, type Document } from '@/shared/api'
+import { documentQueries, useCanEdit, type Document } from '@/shared/api'
 import type { Feedback, FeedbackReport } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
@@ -40,6 +40,7 @@ export const Library = ({
   onCreated,
 }: Props) => {
   const { data: folders } = useSuspenseQuery(documentQueries.folders(projectId))
+  const canEdit = useCanEdit(projectId)
   const documentMutations = useDocumentMutations()
   const folderMutations = useFolderMutations(projectId)
   const exportDocuments = useExportDocuments(projectId, report.failure)
@@ -73,38 +74,42 @@ export const Library = ({
       <h2 className="text-[0.95rem]">Library</h2>
 
       <div className="mt-[0.55rem] mb-[0.35rem] grid grid-cols-4 gap-[0.35rem]">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="outline"
-                className={ACTION}
-                aria-label="New folder"
-                aria-expanded={isNamingFolder}
-                onClick={() => setIsNamingFolder((isOpen) => !isOpen)}
-              />
-            }
-          >
-            <FolderPlus />
-          </TooltipTrigger>
-          <TooltipContent>New folder</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="outline"
-                className={ACTION}
-                aria-label="New doc"
-                disabled={documentMutations.create.isPending}
-                onClick={createDocument}
-              />
-            }
-          >
-            <FilePlus />
-          </TooltipTrigger>
-          <TooltipContent>New doc</TooltipContent>
-        </Tooltip>
+        {canEdit && (
+          <>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    className={ACTION}
+                    aria-label="New folder"
+                    aria-expanded={isNamingFolder}
+                    onClick={() => setIsNamingFolder((isOpen) => !isOpen)}
+                  />
+                }
+              >
+                <FolderPlus />
+              </TooltipTrigger>
+              <TooltipContent>New folder</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    className={ACTION}
+                    aria-label="New doc"
+                    disabled={documentMutations.create.isPending}
+                    onClick={createDocument}
+                  />
+                }
+              >
+                <FilePlus />
+              </TooltipTrigger>
+              <TooltipContent>New doc</TooltipContent>
+            </Tooltip>
+          </>
+        )}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -125,28 +130,30 @@ export const Library = ({
           </TooltipTrigger>
           <TooltipContent>{exportDocuments.isPending ? 'Exporting…' : 'Download'}</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <FileButton
-                accept=".pdf,.md,.markdown,.txt,image/*"
-                className={ACTION}
-                label={documentMutations.upload.isPending ? 'Uploading' : 'Upload'}
-                disabled={documentMutations.upload.isPending}
-                onSelect={uploadDocument}
-              >
-                {documentMutations.upload.isPending ? (
-                  <LoaderCircle className="motion-safe:animate-spin" />
-                ) : (
-                  <Upload />
-                )}
-              </FileButton>
-            }
-          />
-          <TooltipContent>
-            {documentMutations.upload.isPending ? 'Uploading…' : 'Upload'}
-          </TooltipContent>
-        </Tooltip>
+        {canEdit && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <FileButton
+                  accept=".pdf,.md,.markdown,.txt,image/*"
+                  className={ACTION}
+                  label={documentMutations.upload.isPending ? 'Uploading' : 'Upload'}
+                  disabled={documentMutations.upload.isPending}
+                  onSelect={uploadDocument}
+                >
+                  {documentMutations.upload.isPending ? (
+                    <LoaderCircle className="motion-safe:animate-spin" />
+                  ) : (
+                    <Upload />
+                  )}
+                </FileButton>
+              }
+            />
+            <TooltipContent>
+              {documentMutations.upload.isPending ? 'Uploading…' : 'Upload'}
+            </TooltipContent>
+          </Tooltip>
+        )}
       </div>
 
       {isNamingFolder && (

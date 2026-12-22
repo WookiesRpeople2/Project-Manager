@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
 
-import { $api, taskQueries, type TaskMockup } from '@/shared/api'
+import { $api, taskQueries, useCanEdit, type TaskMockup } from '@/shared/api'
 import { Button } from '@/shared/ui/button'
 import { FileButton } from '@/shared/ui/file-button'
 import { useAppForm } from '@/shared/ui/form'
@@ -22,6 +22,7 @@ const embedSchema = z.object({ url: z.string().trim().min(1, 'A URL is required'
 
 export const TaskMockups = ({ projectId, taskId, onError }: Props) => {
   const queryClient = useQueryClient()
+  const canEdit = useCanEdit(projectId)
   const mockupsQuery = taskQueries.mockups(projectId, taskId)
   const { data: mockups = [] } = useQuery(mockupsQuery)
   const refresh = { onSuccess: () => queryClient.invalidateQueries(mockupsQuery), onError }
@@ -56,38 +57,46 @@ export const TaskMockups = ({ projectId, taskId, onError }: Props) => {
 
   return (
     <div className="grid gap-[0.9rem]">
-      <form.AppForm>
-        <form.FormElement className="flex items-center gap-[0.45rem]">
-          <form.AppField name="url">
-            {(field) => <field.TextField placeholder="Figma / iframe URL" required />}
-          </form.AppField>
-          <form.SubmitButton>Embed</form.SubmitButton>
-        </form.FormElement>
-      </form.AppForm>
-      <div className="flex flex-wrap items-center gap-[0.45rem]">
-        <FileButton
-          accept=".html,.htm"
-          label="Upload HTML"
-          disabled={upload.isPending}
-          onSelect={(file) => uploadFile(file, 'html')}
-        >
-          Upload HTML
-        </FileButton>
-        <FileButton
-          accept="image/*,.pdf,.html"
-          label="Upload file / PDF / image"
-          disabled={upload.isPending}
-          onSelect={(file) => uploadFile(file, 'file')}
-        >
-          Upload file / PDF / image
-        </FileButton>
-      </div>
+      {canEdit && (
+        <>
+          <form.AppForm>
+            <form.FormElement className="flex items-center gap-[0.45rem]">
+              <form.AppField name="url">
+                {(field) => <field.TextField placeholder="Figma / iframe URL" required />}
+              </form.AppField>
+              <form.SubmitButton>Embed</form.SubmitButton>
+            </form.FormElement>
+          </form.AppForm>
+          <div className="flex flex-wrap items-center gap-[0.45rem]">
+            <FileButton
+              accept=".html,.htm"
+              label="Upload HTML"
+              disabled={upload.isPending}
+              onSelect={(file) => uploadFile(file, 'html')}
+            >
+              Upload HTML
+            </FileButton>
+            <FileButton
+              accept="image/*,.pdf,.html"
+              label="Upload file / PDF / image"
+              disabled={upload.isPending}
+              onSelect={(file) => uploadFile(file, 'file')}
+            >
+              Upload file / PDF / image
+            </FileButton>
+          </div>
+        </>
+      )}
       {mockups.map((mockup) => (
         <MockupCard
           key={mockup.id}
           projectId={projectId}
           mockup={mockup}
-          onRemove={() => remove.mutate({ params: { path: { ...path, mockup_id: mockup.id } } })}
+          onRemove={
+            canEdit
+              ? () => remove.mutate({ params: { path: { ...path, mockup_id: mockup.id } } })
+              : undefined
+          }
         />
       ))}
     </div>
@@ -97,7 +106,7 @@ export const TaskMockups = ({ projectId, taskId, onError }: Props) => {
 interface MockupCardProps {
   projectId: string
   mockup: TaskMockup
-  onRemove: () => void
+  onRemove: (() => void) | undefined
 }
 
 const MockupCard = ({ projectId, mockup, onRemove }: MockupCardProps) => {
@@ -123,9 +132,11 @@ const MockupCard = ({ projectId, mockup, onRemove }: MockupCardProps) => {
           <strong>{title}</strong>
           <div className="flex items-center gap-[0.45rem]">
             <FullscreenButton isFullscreen={false} onClick={() => setIsFullscreen(true)} />
-            <Button variant="outline" onClick={onRemove}>
-              Remove
-            </Button>
+            {onRemove && (
+              <Button variant="outline" onClick={onRemove}>
+                Remove
+              </Button>
+            )}
           </div>
         </div>
         <MockupPreview projectId={projectId} mockup={mockup} />

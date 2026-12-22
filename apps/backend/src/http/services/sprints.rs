@@ -10,7 +10,7 @@ use crate::http::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateObjectiveRequest, CreateSprintRequest, Sprint, SprintDetail, SprintObjective},
-    services::projects::member_role,
+    services::projects::{check_editor, member_role},
     vocabulary::SprintStatus,
 };
 
@@ -61,7 +61,7 @@ impl Sprints {
         project: Uuid,
         body: CreateSprintRequest,
     ) -> AppResult<SprintDetail> {
-        self.check_member(user, project).await?;
+        check_editor(&self.db, project, user).await?;
         let name = body.name.trim();
         if name.is_empty() {
             return Err(AppError::BadRequest("name required".into()));
@@ -122,7 +122,7 @@ impl Sprints {
         sprint: Uuid,
         body: CreateObjectiveRequest,
     ) -> AppResult<SprintObjective> {
-        self.check_member(user, project).await?;
+        check_editor(&self.db, project, user).await?;
         let detail = load_detail(&self.db, project, sprint).await?;
         if detail.sprint.status == SprintStatus::Completed {
             return Err(AppError::BadRequest(

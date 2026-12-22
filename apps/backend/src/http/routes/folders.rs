@@ -15,7 +15,7 @@ use crate::http::{
     models::{DocFolder, OkResponse},
 };
 use crate::{
-    http::auth::{require_member, AuthUser},
+    http::auth::{require_editor, require_member, AuthUser},
     http::state::AppState,
     http::Json,
 };
@@ -73,7 +73,7 @@ pub async fn create_folder(
     Path(project_id): Path<Uuid>,
     Json(body): Json<CreateFolderRequest>,
 ) -> ApiResult<Json<DocFolder>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let name = body.name.trim();
     if name.is_empty() {
         return Err(AppError::BadRequest("name required".into()).into());
@@ -112,7 +112,7 @@ pub async fn update_folder(
     Path((project_id, folder_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateFolderRequest>,
 ) -> ApiResult<Json<DocFolder>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let existing = folders::Entity::find_by_id(folder_id)
         .filter(folders::Column::ProjectId.eq(project_id))
         .one(&state.db)
@@ -159,7 +159,7 @@ pub async fn delete_folder(
     user: AuthUser,
     Path((project_id, folder_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<OkResponse>> {
-    require_member(&state, project_id, user.id).await?;
+    require_editor(&state, project_id, user.id).await?;
     let res = folders::Entity::delete_many()
         .filter(folders::Column::Id.eq(folder_id))
         .filter(folders::Column::ProjectId.eq(project_id))

@@ -4,7 +4,7 @@ import { cn } from 'cn'
 import { FileText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { documentQueries } from '@/shared/api'
+import { documentQueries, useCanEdit } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/shared/ui/empty'
 
@@ -22,6 +22,7 @@ export const DocumentsPage = () => {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const { data: documents } = useSuspenseQuery(documentQueries.all(projectId))
   const { feedback, report } = useFeedback()
+  const canEdit = useCanEdit(projectId)
   const selected = documents.find(({ id }) => id === selectedId)
 
   useEffect(() => {
@@ -90,7 +91,9 @@ export const DocumentsPage = () => {
                 </EmptyMedia>
                 <EmptyTitle className="text-xl font-semibold">No doc open</EmptyTitle>
                 <EmptyDescription>
-                  Pick one from the library, start a new doc, or upload a file.
+                  {canEdit
+                    ? 'Pick one from the library, start a new doc, or upload a file.'
+                    : 'Pick one from the library to read it.'}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
