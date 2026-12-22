@@ -3,6 +3,7 @@ import { FeedbackMessage } from '@/shared/ui/feedback-message'
 
 import { ConnectedApps } from './connected-apps'
 import { DeleteAccount } from './delete-account'
+import { PasswordForm } from './password-form'
 
 export const AccountPage = () => {
   const { feedback, report } = useFeedback()
@@ -12,6 +13,7 @@ export const AccountPage = () => {
       <h1 className="mb-3 text-xl font-semibold">Account</h1>
       {feedback && <FeedbackMessage className="mb-3" feedback={feedback} />}
       <div className="grid gap-3">
+        <PasswordForm report={report} />
         <ConnectedApps report={report} />
         <DeleteAccount report={report} />
       </div>

@@ -15,7 +15,7 @@ interface Props {
 
 export const AttachmentList = ({ projectId, attachments, onInsert, onRemove }: Props) =>
   attachments.length === 0 ? null : (
-    <div className="mb-3 flex flex-wrap gap-3 border-b border-border pt-3 pb-4">
+    <div className="mb-3 flex flex-wrap gap-3 pt-3 pb-4">
       {attachments.map((attachment) => {
         const url = withToken(attachmentPath(projectId, attachment))
         return (

@@ -11,9 +11,9 @@ use crate::http::{
     entities::users,
     error::AppError,
     models::{
-        AuthResponse, ConsumeMagicLinkRequest, DeleteAccountRequest, LoginRequest,
-        MagicLinkRequest, OkResponse, RegisterRequest, RegisterResponse, ResendVerificationRequest,
-        User, VerifyEmailRequest,
+        AuthResponse, ChangePasswordRequest, ConsumeMagicLinkRequest, DeleteAccountRequest,
+        LoginRequest, MagicLinkRequest, OkResponse, RegisterRequest, RegisterResponse,
+        ResendVerificationRequest, User, VerifyEmailRequest,
     },
     platform::tokens::{hash_token, new_verify_token},
     services::accounts,
@@ -23,6 +23,8 @@ use crate::{
     http::state::AppState,
     http::Json,
 };
+
+const MIN_PASSWORD_LENGTH: usize = 6;
 
 #[utoipa::path(
     post,
@@ -35,7 +37,7 @@ pub async fn register(
     Json(body): Json<RegisterRequest>,
 ) -> ApiResult<Json<RegisterResponse>> {
     if body.email.trim().is_empty()
-        || matches!(&body.password, Some(password) if password.len() < 6)
+        || matches!(&body.password, Some(password) if password.len() < MIN_PASSWORD_LENGTH)
     {
         return Err(AppError::BadRequest(
             "email required and password must be at least 6 characters".into(),
@@ -271,4 +273,28 @@ pub async fn delete_current_user(
         }
     }
     Ok(Json(OkResponse { ok: true }))
+}
+
+#[utoipa::path(put, path = "/api/auth/password", tag = "auth")]
+pub async fn change_password(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ChangePasswordRequest>,
+) -> ApiResult<Json<User>> {
+    if body.new_password.len() < MIN_PASSWORD_LENGTH {
+        return Err(AppError::BadRequest("password must be at least 6 characters".into()).into());
+    }
+    let row = users::Entity::find_by_id(user.id)
+        .one(&state.db)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
+    if let Some(hash) = row.password_hash.as_deref() {
+        let current = body.current_password.unwrap_or_default();
+        if !verify_password(&current, hash)? {
+            return Err(AppError::BadRequest("current password is incorrect".into()).into());
+        }
+    }
+    let mut row = row.into_active_model();
+    row.password_hash = Set(Some(hash_password(&body.new_password)?));
+    Ok(Json(row.update(&state.db).await?.into()))
 }
