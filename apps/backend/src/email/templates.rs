@@ -105,3 +105,16 @@ define_email! {
         board_url: &'a str,
     }
 }
+
+define_email! {
+    pub task_update as TaskUpdateEmail {
+        html: "email/task_update.html",
+        text: "email/task_update.txt",
+        recipient: &'a str,
+        task_number: i32,
+        title: &'a str,
+        changes: &'a [String],
+        project: &'a str,
+        task_url: &'a str,
+    }
+}

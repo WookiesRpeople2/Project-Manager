@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import {
@@ -9,7 +10,7 @@ import {
   useUpdateTask,
   type TaskFormValues,
 } from '@/entities/task'
-import { useCanEdit, type Feature, type ProjectMember, type Task } from '@/shared/api'
+import { taskQueries, useCanEdit, type Feature, type ProjectMember, type Task } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { Button } from '@/shared/ui/button'
@@ -25,6 +26,7 @@ import { TaskComments } from './task-comments'
 import { TaskCommits } from './task-commits'
 import { TaskDocuments } from './task-documents'
 import { TaskMockups } from './task-mockups'
+import { WatchButton } from './watch-button'
 
 const TABS = ['details', 'spec', 'comments', 'docs', 'mockups', 'commits'] as const
 const AUTOSAVE_DELAY = 400
@@ -46,6 +48,7 @@ export const EditTaskDrawer = ({
   onClose,
   onUpdated,
 }: Props) => {
+  const queryClient = useQueryClient()
   const updateTask = useUpdateTask(projectId)
   const deleteTask = useDeleteTask(projectId)
   const confirm = useConfirm()
@@ -61,6 +64,9 @@ export const EditTaskDrawer = ({
     report.clear()
     try {
       const updated = await track(() => updateTask(task.id, patch))
+      if (updated.assignee_id !== task.assignee_id) {
+        void queryClient.invalidateQueries(taskQueries.watchers(projectId, task.id))
+      }
       onUpdated?.(updated)
     } catch (error) {
       report.failure(error)
@@ -132,7 +138,15 @@ export const EditTaskDrawer = ({
                 )}
               </form.AppField>
             </div>
-            <SheetClose>Close</SheetClose>
+            <div className="flex shrink-0 items-center gap-2">
+              <WatchButton
+                projectId={projectId}
+                taskId={task.id}
+                members={members}
+                onError={report.failure}
+              />
+              <SheetClose>Close</SheetClose>
+            </div>
           </header>
 
           <Tabs defaultValue="details">

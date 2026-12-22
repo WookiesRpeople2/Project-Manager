@@ -17,3 +17,4 @@ pub mod roadmap;
 pub mod sprints;
 pub mod task_documents;
 pub mod tasks;
+pub mod watchers;

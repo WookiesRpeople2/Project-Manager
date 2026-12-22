@@ -125,6 +125,11 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::comments::create_comment
         ))
         .routes(routes!(routes::comments::delete_comment))
+        .routes(routes!(routes::watchers::list_watchers))
+        .routes(routes!(
+            routes::watchers::watch_task,
+            routes::watchers::unwatch_task
+        ))
         .routes(routes!(
             routes::mockups::list_mockups,
             routes::mockups::create_iframe_mockup

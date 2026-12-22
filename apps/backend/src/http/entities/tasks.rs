@@ -71,6 +71,8 @@ pub enum Relation {
         on_delete = "SetNull"
     )]
     Users,
+    #[sea_orm(has_many = "super::task_watchers::Entity")]
+    TaskWatchers,
 }
 
 impl Related<super::board_columns::Entity> for Entity {
@@ -151,6 +153,12 @@ impl Related<super::features::Entity> for Entity {
     }
     fn via() -> Option<RelationDef> {
         Some(super::task_features::Relation::Tasks.def().rev())
+    }
+}
+
+impl Related<super::task_watchers::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::TaskWatchers.def()
     }
 }
 

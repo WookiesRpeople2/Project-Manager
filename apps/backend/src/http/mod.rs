@@ -82,6 +82,7 @@ models!(
     SyncCommitsResponse,
     Task,
     TaskComment,
+    TaskWatchers,
     TaskCommitCount,
     TaskMockup,
     User,

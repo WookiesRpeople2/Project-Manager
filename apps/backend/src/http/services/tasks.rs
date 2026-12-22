@@ -15,7 +15,7 @@ use crate::http::{
     error::{AppError, AppResult},
     events::{ProjectEvent, ProjectEvents},
     models::{CreateTaskRequest, Task, UpdateTaskRequest},
-    services::projects::member_role,
+    services::{projects::member_role, watchers},
     vocabulary::{MemberRole, SprintStatus, TaskPriority},
 };
 
@@ -38,6 +38,12 @@ pub trait TaskRepository: Send + Sync {
         position: Option<f64>,
     ) -> AppResult<Task>;
     async fn delete(&self, project_id: Uuid, task_id: Uuid) -> AppResult<()>;
+    async fn changed(
+        &self,
+        actor: Uuid,
+        before: Option<&Task>,
+        after: Option<&Task>,
+    ) -> AppResult<()>;
     async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
     async fn columns(&self, project_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>>;
     async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>>;
@@ -92,6 +98,7 @@ impl Tasks {
         }
         body.title = body.title.trim().to_owned();
         let task = self.repository.create(project, body).await?;
+        self.record_change(user, None, Some(&task)).await;
         self.events
             .broadcast(project, ProjectEvent::TaskCreated { task: task.clone() });
         Ok(task)
@@ -110,7 +117,9 @@ impl Tasks {
         body: UpdateTaskRequest,
     ) -> AppResult<Task> {
         self.check_editor(user, project).await?;
+        let before = self.repository.fetch_task(project, id).await?;
         let task = self.repository.update(project, id, body).await?;
+        self.record_change(user, Some(&before), Some(&task)).await;
         self.events
             .broadcast(project, ProjectEvent::TaskUpdated { task: task.clone() });
         Ok(task)
@@ -125,10 +134,12 @@ impl Tasks {
         position: Option<f64>,
     ) -> AppResult<Task> {
         self.check_editor(user, project).await?;
+        let before = self.repository.fetch_task(project, id).await?;
         let task = self
             .repository
             .move_to_column(project, id, column, position)
             .await?;
+        self.record_change(user, Some(&before), Some(&task)).await;
         self.events
             .broadcast(project, ProjectEvent::TaskMoved { task: task.clone() });
         Ok(task)
@@ -136,10 +147,19 @@ impl Tasks {
 
     pub async fn delete(&self, user: Uuid, project: Uuid, id: Uuid) -> AppResult<()> {
         self.check_editor(user, project).await?;
+        let task = self.repository.fetch_task(project, id).await?;
+        // Recorded first because deleting the task forgets who watched it.
+        self.record_change(user, Some(&task), None).await;
         self.repository.delete(project, id).await?;
         self.events
             .broadcast(project, ProjectEvent::TaskDeleted { task_id: id });
         Ok(())
+    }
+
+    async fn record_change(&self, actor: Uuid, before: Option<&Task>, after: Option<&Task>) {
+        if let Err(error) = self.repository.changed(actor, before, after).await {
+            tracing::error!("telling task watchers failed: {error}");
+        }
     }
 
     pub async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
@@ -301,6 +321,15 @@ impl TaskRepository for DatabaseConnection {
             return Err(AppError::NotFound);
         }
         Ok(())
+    }
+
+    async fn changed(
+        &self,
+        actor: Uuid,
+        before: Option<&Task>,
+        after: Option<&Task>,
+    ) -> AppResult<()> {
+        watchers::task_changed(self, actor, before, after).await
     }
 
     async fn projects(&self, user_id: Uuid, query: String) -> AppResult<Vec<(Uuid, String)>> {
@@ -591,6 +620,10 @@ impl TaskRepository for ClosedRepository {
     }
 
     async fn delete(&self, _: Uuid, _: Uuid) -> AppResult<()> {
+        unreachable!("task repository unused")
+    }
+
+    async fn changed(&self, _: Uuid, _: Option<&Task>, _: Option<&Task>) -> AppResult<()> {
         unreachable!("task repository unused")
     }
 

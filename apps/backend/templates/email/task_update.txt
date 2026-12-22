@@ -1,0 +1,9 @@
+Hi {{ recipient }},
+
+TASK-{{ task_number }} "{{ title }}" in {{ project }} changed:
+{% for change in changes %}
+- {{ change }}
+{%- endfor %}
+
+Open the task, or stop watching it there:
+{{ task_url }}

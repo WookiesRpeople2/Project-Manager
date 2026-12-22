@@ -203,6 +203,11 @@ pub struct TaskMockup {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TaskWatchers {
+    pub user_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TaskComment {
     pub id: Uuid,
     pub task_id: Uuid,

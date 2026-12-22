@@ -87,6 +87,10 @@ async fn viewers_read_everything_and_write_nothing() {
         let Some(rest) = path.strip_prefix("/api/projects/{project_id}") else {
             continue;
         };
+        // Watching only changes what the viewer hears about.
+        if rest == "/tasks/{task_id}/watch" {
+            continue;
+        }
         let rest: String = rest
             .split('/')
             .map(|part| match part.starts_with('{') {
@@ -121,6 +125,18 @@ async fn viewers_read_everything_and_write_nothing() {
         }
     }
     assert!(checked > 40, "only {checked} write routes found");
+
+    let body = json!({ "title": "Task", "column_id": body["columns"][0]["id"] });
+    let (_, task) = call(&db, owner, "POST", &format!("{board}/tasks"), body).await;
+    let task = format!("{board}/tasks/{}", task["id"].as_str().unwrap());
+    let watch = format!("{task}/watch");
+    assert_eq!(call(&db, viewer, "PUT", &watch, Value::Null).await.0, 200);
+    let (_, watchers) = call(&db, viewer, "GET", &format!("{task}/watchers"), Value::Null).await;
+    assert_eq!(watchers["user_ids"], json!([viewer]));
+    assert_eq!(
+        call(&db, viewer, "DELETE", &watch, Value::Null).await.0,
+        200
+    );
 }
 
 #[tokio::test]

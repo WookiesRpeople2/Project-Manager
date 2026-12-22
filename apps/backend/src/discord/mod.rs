@@ -3,6 +3,7 @@ pub mod alerts;
 pub mod client;
 pub mod destinations;
 mod interactions;
+pub mod task_updates;
 pub use interactions::{register_commands, router};
 
 use self::alerts::DiscordDelivery;
