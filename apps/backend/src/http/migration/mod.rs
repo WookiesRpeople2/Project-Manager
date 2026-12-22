@@ -34,7 +34,6 @@ macro_rules! sql_migration {
     };
 }
 
-pub mod legacy;
 mod m001_init;
 mod m002_features_and_storage;
 mod m003_assignees;
@@ -112,6 +111,5 @@ async fn execute(manager: &sea_orm_migration::SchemaManager<'_>, sql: &str) -> R
 }
 
 pub async fn run(db: &DatabaseConnection) -> Result<(), DbErr> {
-    legacy::adopt(db).await?;
     Migrator::up(db, None).await
 }

@@ -7,7 +7,6 @@ use project_manager::{
     http::{
         entities::users,
         events::ProjectEvents,
-        migration::{self, Migrator},
         models::{
             CreateColumnRequest, CreateFeatureRequest, CreateObjectiveRequest,
             CreateProjectRequest, CreateRepoRequest, CreateSprintRequest, CreateTaskRequest,
@@ -26,11 +25,7 @@ use project_manager::{
         AuthorizationCode, CleanupCutoffs, CodeClaim, Grant, OAuthClient, OAuthRepository,
     },
 };
-use sea_orm::{
-    ActiveModelTrait, ConnectionTrait, Database, DbBackend, EntityTrait, IntoActiveModel, Set,
-    Statement,
-};
-use sea_orm_migration::MigratorTrait;
+use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
 use support::{database, user};
 use uuid::Uuid;
 
@@ -439,74 +434,6 @@ async fn repositories_keep_the_fields_of_their_kind() {
     assert!(commits::counts(&db, project.id).await.unwrap().is_empty());
     repos::delete(&db, project.id, repo.id).await.unwrap();
     assert!(repos::delete(&db, project.id, repo.id).await.is_err());
-}
-
-#[tokio::test]
-#[ignore = "needs DATABASE_URL pointing at a Postgres database"]
-async fn databases_on_the_legacy_ledger_continue_with_sea_orm_migrations() {
-    let admin = database().await;
-    let name = format!("pm_legacy_{}", Uuid::new_v4().simple());
-    admin
-        .execute_unprepared(&format!("CREATE DATABASE {name}"))
-        .await
-        .unwrap();
-    let mut url = url::Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
-    url.set_path(&name);
-    let db = Database::connect(url.as_str()).await.unwrap();
-
-    Migrator::up(&db, Some(5)).await.unwrap();
-    db.execute_unprepared(
-        "CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-         INSERT INTO schema_migrations (id) SELECT version FROM seaql_migrations;
-         DROP TABLE seaql_migrations;",
-    )
-    .await
-    .unwrap();
-
-    migration::run(&db).await.unwrap();
-    migration::run(&db).await.unwrap();
-
-    let count = |sql: &'static str| {
-        let db = &db;
-        async move {
-            db.query_one_raw(Statement::from_string(DbBackend::Postgres, sql))
-                .await
-                .unwrap()
-                .unwrap()
-                .try_get::<i64>("", "count")
-                .unwrap()
-        }
-    };
-    assert_eq!(
-        count("SELECT COUNT(*) AS count FROM seaql_migrations").await,
-        Migrator::migrations().len() as i64
-    );
-    assert_eq!(
-        count(
-            "SELECT COUNT(*) AS count FROM information_schema.tables \
-             WHERE table_name = 'schema_migrations'"
-        )
-        .await,
-        0
-    );
-    assert_eq!(
-        count(
-            "SELECT COUNT(*) AS count FROM information_schema.columns \
-             WHERE table_name = 'project_repos' AND column_name = 'github_token'"
-        )
-        .await,
-        0
-    );
-    assert!(Migrator::get_pending_migrations(&db)
-        .await
-        .unwrap()
-        .is_empty());
-
-    db.close().await.unwrap();
-    admin
-        .execute_unprepared(&format!("DROP DATABASE {name}"))
-        .await
-        .unwrap();
 }
 
 #[tokio::test]
