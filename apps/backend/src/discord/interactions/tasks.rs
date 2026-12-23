@@ -3,7 +3,7 @@ use uuid::Uuid;
 use crate::http::{
     error::{AppError, AppResult},
     models::{CreateTaskRequest, UpdateTaskRequest},
-    services::tasks::Tasks,
+    services::tasks::{strip_task_prefix, Tasks},
 };
 
 use super::command::{Command, Subcommand};
@@ -34,7 +34,7 @@ pub(super) async fn execute(
                 sprint_id: Some(sprint_id),
             };
             let task = tasks.create(user_id, project_id, body).await?;
-            Ok(format!("Created task #{}.", task.task_number))
+            Ok(format!("Created TASK-{}.", task.task_number))
         }
         "edit" => {
             let title = command
@@ -59,7 +59,7 @@ pub(super) async fn execute(
                 sprint_id: None,
             };
             let task = tasks.update(user_id, project_id, task_id, body).await?;
-            Ok(format!("Updated task #{}.", task.task_number))
+            Ok(format!("Updated TASK-{}.", task.task_number))
         }
         "move" => {
             let task_id = task_id(tasks, project_id, command).await?;
@@ -67,7 +67,7 @@ pub(super) async fn execute(
             let task = tasks
                 .move_to_column(user_id, project_id, task_id, column_id, None)
                 .await?;
-            Ok(format!("Moved task #{}.", task.task_number))
+            Ok(format!("Moved TASK-{}.", task.task_number))
         }
         _ => Err(AppError::BadRequest("Unknown task command.".into())),
     }
@@ -76,7 +76,7 @@ pub(super) async fn execute(
 async fn task_id(tasks: &Tasks, project_id: Uuid, command: &Subcommand) -> AppResult<Uuid> {
     let number = command
         .text("task")
-        .and_then(|number| number.trim().trim_start_matches('#').parse::<i32>().ok())
+        .and_then(|number| strip_task_prefix(number.trim()).parse::<i32>().ok())
         .filter(|number| *number > 0)
         .ok_or_else(|| AppError::BadRequest("Enter a valid task number.".into()))?;
     tasks.task_id(project_id, number).await
