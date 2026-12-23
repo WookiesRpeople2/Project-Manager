@@ -50,7 +50,9 @@ pub(super) async fn task_choices(
             let tasks: Vec<(i32, String)> = tasks.tasks(project_id, query).await?;
             Ok(tasks
                 .into_iter()
-                .map(|(number, title)| choice(&format!("#{number} {title}"), number.to_string()))
+                .map(|(number, title)| {
+                    choice(&format!("TASK-{number} {title}"), number.to_string())
+                })
                 .collect())
         }
         _ => Ok(Vec::new()),

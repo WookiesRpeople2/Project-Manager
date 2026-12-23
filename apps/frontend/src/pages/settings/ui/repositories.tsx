@@ -58,7 +58,7 @@ export const Repositories = ({ projectId, report }: Props) => {
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        Commits mentioning <code>TASK-123</code> or <code>#123</code> auto-link to tasks on sync.
+        Commits mentioning <code>TASK-123</code> auto-link to tasks on sync.
       </p>
       <ul className="grid gap-2">
         {repos.length === 0 && <li className="text-muted-foreground">No repositories yet.</li>}

@@ -26,6 +26,7 @@ use project_manager::{
     },
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
+use serde_json::json;
 use support::{database, user};
 use uuid::Uuid;
 
@@ -192,13 +193,15 @@ async fn tasks_are_created_found_changed_and_deleted() {
         tasks.tasks(project.id, "write".into()).await.unwrap(),
         [(task.task_number, "Write tests".to_string())]
     );
-    assert_eq!(
-        tasks
-            .tasks(project.id, format!("#{}", task.task_number))
-            .await
-            .unwrap(),
-        [(task.task_number, "Write tests".to_string())]
-    );
+    for prefix in ["#", "TASK-", "task-"] {
+        assert_eq!(
+            tasks
+                .tasks(project.id, format!("{prefix}{}", task.task_number))
+                .await
+                .unwrap(),
+            [(task.task_number, "Write tests".to_string())]
+        );
+    }
     assert_eq!(
         tasks.projects(owner, "tasks".into()).await.unwrap(),
         [(project.id, "Tasks board".to_string())]
@@ -488,4 +491,70 @@ async fn magic_links_are_rate_limited_single_use_and_verify_the_account() {
     assert!(account.email_verified_at.is_some());
     assert_eq!(account.password_hash, None);
     assert_eq!(account.magic_link_token_hash, None);
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL pointing at a Postgres database"]
+async fn commits_link_by_task_key_and_not_by_pull_request_number() {
+    let db = database().await;
+    let owner = user(&db, "Owner").await;
+    let events = ProjectEvents::default();
+    let project = Projects::new(db.clone(), events.clone())
+        .create(
+            owner,
+            CreateProjectRequest {
+                name: "Links".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let column = db.columns(project.id, "".into()).await.unwrap()[0].0;
+    let mut tasks = Vec::new();
+    for title in ["Merged by number", "Named by key"] {
+        let request = json!({ "title": title, "column_id": column });
+        let request = serde_json::from_value(request).unwrap();
+        tasks.push(db.create(project.id, request).await.unwrap());
+    }
+    let [by_number, by_key] = [&tasks[0], &tasks[1]];
+
+    let path = std::env::temp_dir().join(format!("links-{}", Uuid::new_v4()));
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-C"])
+            .arg(&path)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    std::fs::create_dir(&path).unwrap();
+    git(&["init", "-q"]);
+    let message = format!(
+        "fix: login (#{})\n\nCloses task-{}",
+        by_number.task_number, by_key.task_number
+    );
+    git(&["commit", "-q", "--allow-empty", "-m", &message]);
+    repos::create(
+        &db,
+        project.id,
+        CreateRepoRequest {
+            name: "local".into(),
+            kind: RepoKind::Local,
+            github_repo: None,
+            local_path: Some(path.to_str().unwrap().into()),
+        },
+    )
+    .await
+    .unwrap();
+
+    let synced = commits::sync(&db, &events, project.id, None).await.unwrap();
+    std::fs::remove_dir_all(&path).unwrap();
+    assert_eq!(synced.synced, 1);
+    let linked = async |task| commits::for_task(&db, project.id, task).await.unwrap();
+    assert_eq!(linked(by_key.id).await.len(), 1);
+    assert!(
+        linked(by_number.id).await.is_empty(),
+        "(#n) is a pull request number"
+    );
 }
