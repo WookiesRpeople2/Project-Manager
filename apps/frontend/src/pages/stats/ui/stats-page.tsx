@@ -21,6 +21,7 @@ export const StatsPage = () => {
   const { feedback, report } = useFeedback()
   const stats = useMemo(() => buildStats(board, sprints), [board, sprints])
   const { overall } = stats
+  const chartExport = { projectSlug: board.project.slug, report }
   const activeId = sprints.find(({ status }) => status === 'active')?.id
   const active = stats.sprints.find(({ id }) => id === activeId)
   const tiles = [
@@ -67,21 +68,24 @@ export const StatsPage = () => {
           </Panel>
         ))}
       </dl>
-      <WeeklyChart weeks={stats.weeks} />
+      <WeeklyChart {...chartExport} weeks={stats.weeks} />
       <div className="grid grid-cols-2 gap-5 max-[800px]:grid-cols-1">
         <ProgressList
+          {...chartExport}
           title="Tasks by column"
           description="Where every task is right now"
           emptyText="No tasks yet."
           items={stats.columns}
         />
         <ProgressList
+          {...chartExport}
           title="Open tasks by person"
           description="Work that is not done yet"
           emptyText="No open tasks."
           items={stats.people}
         />
         <ProgressList
+          {...chartExport}
           title="Progress by sprint"
           description="Tasks done in each sprint"
           emptyText="No sprint has tasks yet."
@@ -89,6 +93,7 @@ export const StatsPage = () => {
           showTotal
         />
         <ProgressList
+          {...chartExport}
           title="Progress by feature"
           description="Tasks done for each feature"
           emptyText="No feature has tasks yet."
@@ -96,7 +101,7 @@ export const StatsPage = () => {
           showTotal
         />
       </div>
-      <GanttPanel projectSlug={board.project.slug} sprints={sprints} report={report} />
+      <GanttPanel {...chartExport} sprints={sprints} />
     </main>
   )
 }

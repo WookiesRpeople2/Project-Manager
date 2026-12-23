@@ -109,3 +109,6 @@ export const buildStats = (
 
 export const percent = ({ value, total }: Progress): number =>
   total === 0 ? 0 : Math.round((value / total) * 100)
+
+export const progressText = ({ value, total }: Progress, showTotal: boolean): string =>
+  showTotal ? `${value} of ${total}` : String(value)

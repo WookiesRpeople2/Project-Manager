@@ -1,8 +1,8 @@
-import { Panel } from '@/shared/ui/panel'
+import { percent, progressText, type Progress } from '../model/project-stats'
+import { progressImage } from '../model/stats-image'
+import { ChartPanel, type ChartExport } from './chart-panel'
 
-import { percent, type Progress } from '../model/project-stats'
-
-interface Props {
+interface Props extends ChartExport {
   title: string
   description: string
   emptyText: string
@@ -16,12 +16,15 @@ export const ProgressList = ({
   emptyText,
   items,
   showTotal = false,
+  ...chartExport
 }: Props) => (
-  <Panel className="content-start">
-    <div>
-      <h2 className="text-base">{title}</h2>
-      <p className="text-sm text-muted-foreground">{description}</p>
-    </div>
+  <ChartPanel
+    {...chartExport}
+    title={title}
+    description={description}
+    isEmpty={items.length === 0}
+    drawImage={async () => progressImage(title, items, showTotal)}
+  >
     {items.length === 0 ? (
       <p className="text-muted-foreground">{emptyText}</p>
     ) : (
@@ -31,7 +34,7 @@ export const ProgressList = ({
             <div className="flex justify-between gap-3">
               <span className="min-w-0 truncate">{item.label}</span>
               <span className="shrink-0 text-muted-foreground tabular-nums">
-                {showTotal ? `${item.value} of ${item.total}` : item.value}
+                {progressText(item, showTotal)}
               </span>
             </div>
             <div aria-hidden="true" className="h-2 overflow-hidden rounded-sm bg-white/6">
@@ -41,5 +44,5 @@ export const ProgressList = ({
         ))}
       </ul>
     )}
-  </Panel>
+  </ChartPanel>
 )

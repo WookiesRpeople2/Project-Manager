@@ -1,22 +1,24 @@
-import { Panel } from '@/shared/ui/panel'
-
 import type { WeekCount } from '../model/project-stats'
+import { weeklyImage } from '../model/stats-image'
+import { ChartPanel, type ChartExport } from './chart-panel'
 
-interface Props {
+const TITLE = 'Tasks done per week'
+
+interface Props extends ChartExport {
   weeks: readonly WeekCount[]
 }
 
-export const WeeklyChart = ({ weeks }: Props) => {
+export const WeeklyChart = ({ weeks, ...chartExport }: Props) => {
   const highest = Math.max(...weeks.map(({ count }) => count), 1)
 
   return (
-    <Panel>
-      <div>
-        <h2 className="text-base">Tasks done per week</h2>
-        <p className="text-sm text-muted-foreground">
-          By the week, starting Monday, in which a task last reached the final column
-        </p>
-      </div>
+    <ChartPanel
+      {...chartExport}
+      title={TITLE}
+      description="By the week, starting Monday, in which a task last reached the final column"
+      isEmpty={weeks.every(({ count }) => count === 0)}
+      drawImage={async () => weeklyImage(TITLE, weeks)}
+    >
       <ol className="grid h-48 auto-cols-fr grid-flow-col gap-2">
         {weeks.map(({ key, label, count }) => (
           <li key={key} className="grid grid-rows-[1fr_auto] gap-2 text-center text-xs">
@@ -32,6 +34,6 @@ export const WeeklyChart = ({ weeks }: Props) => {
           </li>
         ))}
       </ol>
-    </Panel>
+    </ChartPanel>
   )
 }

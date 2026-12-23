@@ -124,7 +124,7 @@ The OAuth endpoints that clients discover automatically:
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — write Markdown pages in a block editor (type `/`); store PDFs and files; pin and preview in-app
 - **Watching** — watch a task to hear about its changes by email or Discord direct message; assignees watch automatically
-- **Stats** — see tasks done per week, progress by sprint and feature, open work per person, and the sprint Gantt chart (PNG export)
+- **Stats** — see tasks done per week, progress by sprint and feature, open work per person, and the sprint Gantt chart; export any graph as a PNG
 - **Multi-user** — invite members by email as owners, members, or read-only viewers; shared realtime board
 - **MCP** — create projects, sprints, features, and tasks from agent clients through the Rust API
 
