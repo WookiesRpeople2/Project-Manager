@@ -6,6 +6,7 @@ export interface TaskDetails {
   assignee_id: string | null
   feature_ids: string[]
   priority: TaskPriority
+  story_points: number | null
   description: string
 }
 
@@ -21,7 +22,13 @@ export const PRIORITY_OPTIONS = (['low', 'medium', 'high', 'urgent'] satisfies T
 
 export const emptyTaskForm: TaskFormValues = {
   title: '',
-  details: { assignee_id: null, feature_ids: [], priority: 'medium', description: '' },
+  details: {
+    assignee_id: null,
+    feature_ids: [],
+    priority: 'medium',
+    story_points: null,
+    description: '',
+  },
   spec: { goal: '', criteria: [], details: '' },
 }
 
@@ -31,6 +38,7 @@ export const taskFormValues = (task: Task): TaskFormValues => ({
     assignee_id: task.assignee_id,
     feature_ids: task.feature_ids,
     priority: task.priority,
+    story_points: task.story_points,
     description: task.description,
   },
   spec: task.spec,

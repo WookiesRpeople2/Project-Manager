@@ -127,6 +127,8 @@ pub struct Task {
     pub spec: TaskSpec,
     pub position: f64,
     pub priority: TaskPriority,
+    #[schema(required = true)]
+    pub story_points: Option<i32>,
     pub task_number: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -394,6 +396,8 @@ pub struct CreateTaskRequest {
     pub column_id: Uuid,
     pub description: Option<String>,
     pub priority: Option<TaskPriority>,
+    #[schema(minimum = 0, maximum = 100)]
+    pub story_points: Option<i32>,
     pub feature_ids: Option<Vec<Uuid>>,
     pub assignee_id: Option<Uuid>,
     pub sprint_id: Option<Uuid>,
@@ -404,6 +408,9 @@ pub struct UpdateTaskRequest {
     pub title: Option<String>,
     pub description: Option<String>,
     pub priority: Option<TaskPriority>,
+    #[serde(default, deserialize_with = "nullable")]
+    #[schema(minimum = 0, maximum = 100)]
+    pub story_points: Option<Option<i32>>,
     pub spec: Option<TaskSpec>,
     pub column_id: Option<Uuid>,
     pub feature_ids: Option<Vec<Uuid>>,
@@ -797,6 +804,7 @@ impl From<entities::tasks::Model> for Task {
             spec: row.spec,
             position: row.position,
             priority: row.priority,
+            story_points: row.story_points,
             task_number: row.task_number,
             created_at: row.created_at,
             updated_at: row.updated_at,

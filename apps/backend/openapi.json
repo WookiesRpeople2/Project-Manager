@@ -5313,6 +5313,15 @@
             ],
             "format": "uuid"
           },
+          "story_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
+          },
           "title": {
             "type": "string"
           }
@@ -7182,6 +7191,7 @@
           "spec",
           "position",
           "priority",
+          "story_points",
           "task_number",
           "created_at",
           "updated_at",
@@ -7237,6 +7247,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "story_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           },
           "task_number": {
             "type": "integer",
@@ -7737,6 +7754,15 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "story_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
           },
           "title": {
             "type": [

@@ -1193,6 +1193,8 @@ export interface components {
             priority?: components["schemas"]["TaskPriority"] | null;
             /** Format: uuid */
             sprint_id?: string | null;
+            /** Format: int32 */
+            story_points?: number | null;
             title: string;
         };
         CreateTextDocumentRequest: {
@@ -1702,6 +1704,8 @@ export interface components {
             /** Format: uuid */
             sprint_id: string | null;
             /** Format: int32 */
+            story_points: number | null;
+            /** Format: int32 */
             task_number: number;
             title: string;
             /** Format: date-time */
@@ -1828,6 +1832,8 @@ export interface components {
             spec?: components["schemas"]["TaskSpec"] | null;
             /** Format: uuid */
             sprint_id?: string | null;
+            /** Format: int32 */
+            story_points?: number | null;
             title?: string | null;
         };
         UploadAttachmentForm: {

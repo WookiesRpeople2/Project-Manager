@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 
-import { updateBoard, upsertTask } from '@/entities/task'
 import { $api, projectQueries, type ProjectBoard } from '@/shared/api'
+
+import { updateBoard, upsertTask } from '../model/board-cache'
 
 export const useMoveTask = (projectId: string, onError: (error: unknown) => void) => {
   const queryClient = useQueryClient()

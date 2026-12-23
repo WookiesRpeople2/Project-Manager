@@ -96,6 +96,7 @@ impl Tasks {
         if body.title.trim().is_empty() {
             return Err(AppError::BadRequest("title required".into()));
         }
+        check_story_points(body.story_points)?;
         body.title = body.title.trim().to_owned();
         let task = self.repository.create(project, body).await?;
         self.record_change(user, None, Some(&task)).await;
@@ -117,6 +118,7 @@ impl Tasks {
         body: UpdateTaskRequest,
     ) -> AppResult<Task> {
         self.check_editor(user, project).await?;
+        check_story_points(body.story_points.flatten())?;
         let before = self.repository.fetch_task(project, id).await?;
         let task = self.repository.update(project, id, body).await?;
         self.record_change(user, Some(&before), Some(&task)).await;
@@ -217,6 +219,7 @@ impl TaskRepository for DatabaseConnection {
             description: Set(body.description.unwrap_or_default()),
             position: Set(position),
             priority: Set(body.priority.unwrap_or(TaskPriority::Medium)),
+            story_points: Set(body.story_points),
             ..Default::default()
         }
         .insert(self)
@@ -254,6 +257,9 @@ impl TaskRepository for DatabaseConnection {
         }
         if let Some(priority) = body.priority {
             task.priority = Set(priority);
+        }
+        if let Some(story_points) = body.story_points {
+            task.story_points = Set(story_points);
         }
         if let Some(spec) = body.spec {
             task.spec = Set(spec);
@@ -654,4 +660,13 @@ impl TaskRepository for ClosedRepository {
     async fn columns_named(&self, _: Uuid, _: &str) -> AppResult<Vec<(Uuid, bool)>> {
         unreachable!("task repository unused")
     }
+}
+
+fn check_story_points(points: Option<i32>) -> AppResult<()> {
+    if points.is_some_and(|points| !(0..=100).contains(&points)) {
+        return Err(AppError::BadRequest(
+            "story points must be between 0 and 100".into(),
+        ));
+    }
+    Ok(())
 }

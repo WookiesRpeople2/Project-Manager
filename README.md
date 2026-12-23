@@ -81,7 +81,7 @@ The backend serves a Streamable HTTP MCP endpoint at `{FRONTEND_ORIGIN}/api/mcp`
 | `list_columns` / `create_column` | Board columns |
 | `list_sprints` / `create_sprint` / `create_sprint_objective` | Sprints and objectives |
 | `list_features` / `create_feature` | Feature labels |
-| `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids`) |
+| `create_task` | Create a task (`column_id` optional → first column; optional `sprint_id` / `feature_ids` / `story_points`) |
 
 ### Connecting an agent
 
@@ -118,6 +118,7 @@ The OAuth endpoints that clients discover automatically:
 
 - **Sign-in** — password or one-time emailed link (valid 15 minutes; needs `RESEND_API_KEY`); set or change your password on the account page
 - **Kanban** — drag tasks between columns; live sync via WebSockets
+- **Story points** — estimate a task from 0 to 100
 - **Specs** — goal, acceptance criteria checklist, Markdown details per task
 - **Comments** — discuss a task in Markdown; authors and project owners can delete
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads

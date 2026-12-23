@@ -2,8 +2,9 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { EditTaskDrawer } from '@/features/edit-task'
-import { TaskBoard, useMoveTask } from '@/features/task-board'
+import { useMoveTask } from '@/entities/task'
+import { EditTaskDialog } from '@/features/edit-task'
+import { TaskBoard } from '@/features/task-board'
 import { projectQueries, sprintQueries, useCanEdit } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
@@ -72,12 +73,11 @@ export const BoardPage = () => {
         </>
       )}
       {selected && (
-        <EditTaskDrawer
+        <EditTaskDialog
           key={selected.id}
           projectId={projectId}
           task={selected}
-          features={board.features}
-          members={board.members}
+          board={board}
           onClose={() => void navigate({ search: {}, replace: true })}
         />
       )}

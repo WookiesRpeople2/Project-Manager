@@ -5,11 +5,11 @@ import { withFieldGroup } from '@/shared/ui/form'
 
 import { emptyTaskForm, PRIORITY_OPTIONS } from '../model/task-form'
 import { FeaturePicks } from './feature-picks'
+import { StoryPointsInput } from './story-points-input'
 
 interface Props {
   features: readonly Feature[]
   members: readonly ProjectMember[]
-  descriptionPlaceholder?: string
   children?: ReactNode
 }
 
@@ -18,7 +18,7 @@ const props: Props = { features: [], members: [] }
 export const TaskDetailsFields = withFieldGroup({
   defaultValues: emptyTaskForm.details,
   props,
-  render: ({ group, features, members, descriptionPlaceholder, children }) => (
+  render: ({ group, features, members, children }) => (
     <>
       <group.AppField name="assignee_id">
         {(field) => (
@@ -48,10 +48,8 @@ export const TaskDetailsFields = withFieldGroup({
       <group.AppField name="priority">
         {(field) => <field.SelectField label="Priority" options={PRIORITY_OPTIONS} />}
       </group.AppField>
-      <group.AppField name="description">
-        {(field) => (
-          <field.TextareaField label="Description" rows={5} placeholder={descriptionPlaceholder} />
-        )}
+      <group.AppField name="story_points">
+        {(field) => <StoryPointsInput value={field.state.value} onChange={field.handleChange} />}
       </group.AppField>
     </>
   ),

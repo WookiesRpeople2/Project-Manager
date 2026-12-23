@@ -114,6 +114,24 @@ async fn watchers_hear_about_every_change_but_their_own() {
         "still held back while the task is changing, and Ana no longer watches"
     );
 
+    let (_, estimated) = patch(owner, json!({ "story_points": 5 })).await;
+    assert_eq!(estimated["story_points"], 5);
+    let (_, renamed) = patch(owner, json!({ "priority": "high" })).await;
+    assert_eq!(renamed["story_points"], 5, "kept when not sent");
+    assert_eq!(patch(owner, json!({ "story_points": 101 })).await.0, 400);
+    let (_, cleared) = patch(owner, json!({ "story_points": null })).await;
+    assert_eq!(cleared["story_points"], Value::Null);
+    assert_eq!(
+        due(&db, project).await,
+        [told(
+            "Ben",
+            &[
+                "Owner set the story points to 5",
+                "Owner removed the story points"
+            ]
+        )]
+    );
+
     call(&db, ana, "PUT", &watch, Value::Null).await;
     let membership = project_members::Entity::find_by_id((project, ana))
         .one(&db)
