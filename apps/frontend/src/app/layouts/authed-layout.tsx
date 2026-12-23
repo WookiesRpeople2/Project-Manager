@@ -25,6 +25,7 @@ const LINKS = [
   { to: '/projects/$projectId', label: 'Board', exact: true },
   { to: '/projects/$projectId/sprints', label: 'Sprints', exact: false },
   { to: '/projects/$projectId/roadmap', label: 'Roadmap', exact: false },
+  { to: '/projects/$projectId/stats', label: 'Stats', exact: false },
   { to: '/projects/$projectId/documents', label: 'Docs', exact: false },
   { to: '/projects/$projectId/settings', label: 'Settings', exact: false },
 ] as const satisfies { to: LinkProps['to']; label: string; exact: boolean }[]
