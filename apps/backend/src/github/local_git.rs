@@ -76,7 +76,7 @@ pub async fn fetch_local_commits(path: &str) -> AppResult<Vec<NormalizedCommit>>
 }
 
 pub fn extract_task_numbers(message: &str) -> Vec<i32> {
-    let re = regex::Regex::new(r"(?i)(?:TASK-|#)(\d+)").unwrap();
+    let re = regex::Regex::new(r"(?i)TASK-(\d+)").unwrap();
     re.captures_iter(message)
         .filter_map(|c| c.get(1)?.as_str().parse().ok())
         .collect()
