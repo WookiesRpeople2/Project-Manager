@@ -257,6 +257,9 @@ export const TaskEditor = ({
                 />
               </TaskDetailsFields>
             </fieldset>
+            {visible.includes('docs') && (
+              <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
+            )}
             {visible.includes('mockups') && (
               <SidebarDialog title="Mockups" count={mockups.length}>
                 <TaskMockups projectId={projectId} taskId={task.id} onError={report.failure} />
@@ -304,11 +307,6 @@ export const TaskEditor = ({
             </form.AppField>
           </TaskSection>
         </fieldset>
-        {visible.includes('docs') && (
-          <TaskSection title="Docs">
-            <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
-          </TaskSection>
-        )}
         <TaskSection title="Comments">
           <TaskComments
             projectId={projectId}

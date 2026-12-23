@@ -1,6 +1,6 @@
 import { useStore } from '@tanstack/react-form'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import {
   emptyTaskForm,
@@ -23,6 +23,7 @@ import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 import { useAppForm } from '@/shared/ui/form'
+import { Textarea } from '@/shared/ui/textarea'
 
 const AFTER_CREATION = new Set<TaskField>(['docs', 'mockups', 'commits'])
 
@@ -48,7 +49,13 @@ export const CreateTaskDialog = ({
   const queryClient = useQueryClient()
   const { feedback, report } = useFeedback()
   const create = $api.useMutation('post', '/api/projects/{project_id}/tasks')
+  const createComment = $api.useMutation(
+    'post',
+    '/api/projects/{project_id}/tasks/{task_id}/comments',
+  )
   const updateTask = useUpdateTask(projectId)
+  const [comment, setComment] = useState('')
+  const createdTask = useRef<Task | null>(null)
 
   const [hiddenFields, setHiddenFields] = useState<TaskField[]>(() =>
     OPTIONAL_FIELDS.map(({ value }) => value),
@@ -64,18 +71,27 @@ export const CreateTaskDialog = ({
         return
       }
       try {
-        const task = await create.mutateAsync({
-          params: { path: { project_id: projectId } },
-          body: {
-            title: title.trim(),
-            column_id: columnId,
-            sprint_id: sprintId,
-            hidden_fields: hiddenFields,
-            ...details,
-          },
-        })
-        upsertTask(queryClient, projectId, task)
-        onCreated(isEmptySpec(spec) ? task : await updateTask(task.id, { spec }))
+        const fields = { title: title.trim(), hidden_fields: hiddenFields, ...details }
+        const isRetry = createdTask.current !== null
+        const created =
+          createdTask.current ??
+          (await create.mutateAsync({
+            params: { path: { project_id: projectId } },
+            body: { column_id: columnId, sprint_id: sprintId, ...fields },
+          }))
+        createdTask.current = created
+        if (!isRetry) upsertTask(queryClient, projectId, created)
+        const task =
+          isRetry || !isEmptySpec(spec)
+            ? await updateTask(created.id, { ...fields, spec })
+            : created
+        if (comment.trim() !== '') {
+          await createComment.mutateAsync({
+            params: { path: { project_id: projectId, task_id: task.id } },
+            body: { body: comment },
+          })
+        }
+        onCreated(task)
       } catch (submitError) {
         report.failure(submitError)
       }
@@ -149,6 +165,15 @@ export const CreateTaskDialog = ({
                     />
                   )}
                 </form.AppField>
+              </TaskSection>
+              <TaskSection title="Comments">
+                <Textarea
+                  aria-label="First comment"
+                  rows={3}
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  placeholder="Add a first comment… Markdown works here"
+                />
               </TaskSection>
             </TaskLayout>
             <footer className="flex justify-end gap-2 border-t border-border px-5 py-3">
