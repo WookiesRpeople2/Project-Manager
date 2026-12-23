@@ -26,6 +26,7 @@ use project_manager::{
     },
 };
 use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
+use serde_json::json;
 use support::{database, user};
 use uuid::Uuid;
 
@@ -507,15 +508,8 @@ async fn commits_link_by_task_key_and_not_by_pull_request_number() {
     let column = db.columns(project.id, "".into()).await.unwrap()[0].0;
     let mut tasks = Vec::new();
     for title in ["Merged by number", "Named by key"] {
-        let request = CreateTaskRequest {
-            title: title.into(),
-            column_id: column,
-            description: None,
-            priority: None,
-            feature_ids: None,
-            assignee_id: None,
-            sprint_id: None,
-        };
+        let request = json!({ "title": title, "column_id": column });
+        let request = serde_json::from_value(request).unwrap();
         tasks.push(db.create(project.id, request).await.unwrap());
     }
     let [by_number, by_key] = [&tasks[0], &tasks[1]];
