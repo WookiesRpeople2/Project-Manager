@@ -7,11 +7,19 @@ interface Props {
   projectId: string
   task: Task
   board: ProjectBoard
+  canChangeFields?: boolean
   onClose: () => void
   onUpdated?: (task: Task) => void
 }
 
-export const EditTaskDialog = ({ projectId, task, board, onClose, onUpdated }: Props) => (
+export const EditTaskDialog = ({
+  projectId,
+  task,
+  board,
+  canChangeFields,
+  onClose,
+  onUpdated,
+}: Props) => (
   <Dialog open onOpenChange={(open) => !open && onClose()}>
     <DialogContent>
       <TaskEditor
@@ -24,6 +32,7 @@ export const EditTaskDialog = ({ projectId, task, board, onClose, onUpdated }: P
           </DialogTitle>
         }
         hasPageLink
+        canChangeFields={canChangeFields}
         actions={<DialogClose>Close</DialogClose>}
         onDeleted={onClose}
         onUpdated={onUpdated}
