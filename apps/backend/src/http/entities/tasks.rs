@@ -1,6 +1,9 @@
 use sea_orm::entity::prelude::*;
 
-use crate::http::{models::TaskSpec, vocabulary::TaskPriority};
+use crate::http::{
+    models::{TaskFields, TaskSpec},
+    vocabulary::TaskPriority,
+};
 
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
 #[sea_orm(table_name = "tasks")]
@@ -26,6 +29,8 @@ pub struct Model {
     pub sprint_id: Option<Uuid>,
     pub column_entered_at: DateTimeUtc,
     pub story_points: Option<i32>,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub hidden_fields: TaskFields,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -1,8 +1,21 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { useStore } from '@tanstack/react-form'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Maximize2 } from 'lucide-react'
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 
 import {
+  filledFields,
   TaskDetailsFields,
+  TaskFieldsMenu,
   taskFormValues,
   TaskLayout,
   TaskSection,
@@ -11,13 +24,15 @@ import {
   useDeleteTask,
   useMoveTask,
   useUpdateTask,
+  visibleFields,
   type TaskFormValues,
 } from '@/entities/task'
-import { taskQueries, useCanEdit, type ProjectBoard, type Task } from '@/shared/api'
+import { taskQueries, useCanEdit, type ProjectBoard, type Task, type TaskField } from '@/shared/api'
 import { positionAt, byPosition } from '@/shared/lib/ordering'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { Button } from '@/shared/ui/button'
+import { ButtonLink } from '@/shared/ui/button-link'
 import { useConfirm } from '@/shared/ui/confirm'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 import { Field, FieldLabel } from '@/shared/ui/field'
@@ -25,6 +40,7 @@ import { useAppForm } from '@/shared/ui/form'
 import { OptionSelect } from '@/shared/ui/option-select'
 import { SaveStatus } from '@/shared/ui/save-status'
 
+import { SidebarDialog } from './sidebar-dialog'
 import { SprintSelect } from './sprint-select'
 import { TaskComments } from './task-comments'
 import { TaskCommits } from './task-commits'
@@ -41,6 +57,7 @@ interface Props {
   board: ProjectBoard
   heading: ReactNode
   actions: ReactNode
+  hasPageLink?: boolean
   onDeleted: () => void
   onUpdated?: (task: Task) => void
 }
@@ -51,11 +68,13 @@ export const TaskEditor = ({
   board,
   heading,
   actions,
+  hasPageLink = false,
   onDeleted,
   onUpdated,
 }: Props) => {
   const { columns, features, members } = board
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const updateTask = useUpdateTask(projectId)
   const deleteTask = useDeleteTask(projectId)
   const confirm = useConfirm()
@@ -65,9 +84,14 @@ export const TaskEditor = ({
   const moveTask = useMoveTask(projectId, report.failure)
   const { state: saveState, track } = useSaveState()
   const [sprintId, setSprintId] = useState(task.sprint_id)
+  const [hiddenFields, setHiddenFields] = useState(task.hidden_fields)
+  const { data: documents = [] } = useQuery(taskQueries.documents(projectId, task.id))
+  const { data: mockups = [] } = useQuery(taskQueries.mockups(projectId, task.id))
+  const { data: commits = [] } = useQuery(taskQueries.commits(projectId, task.id))
   const [initialValues] = useState(() => taskFormValues(task))
   const savedValues = useRef(initialValues)
   const isDeleted = useRef(false)
+  const lastSave = useRef(Promise.resolve())
 
   const save = async (patch: Parameters<typeof updateTask>[1]) => {
     report.clear()
@@ -92,16 +116,42 @@ export const TaskEditor = ({
     onSubmit: async ({ value }) => {
       if (isDeleted.current || isSameForm(value, savedValues.current)) return
       savedValues.current = value
-      await save({ title: value.title, ...value.details, spec: value.spec })
+      lastSave.current = save({ title: value.title, ...value.details, spec: value.spec })
+      await lastSave.current
     },
   })
+
+  const values = useStore(form.store, (state) => state.values)
+  const filled: TaskField[] = [
+    ...filledFields(values),
+    ...(documents.length > 0 ? ['docs' as const] : []),
+    ...(mockups.length > 0 ? ['mockups' as const] : []),
+    ...(commits.length > 0 ? ['commits' as const] : []),
+  ]
+  const visible = visibleFields(hiddenFields, filled)
 
   const flush = useEffectEvent(() => void form.handleSubmit())
   useEffect(() => () => flush(), [])
 
+  const openPage = async (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    await lastSave.current
+    await form.handleSubmit()
+    await navigate({
+      to: '/projects/$projectId/tasks/$taskId',
+      params: { projectId, taskId: task.id },
+    })
+  }
+
   const changeSprint = (next: string | null) => {
     setSprintId(next)
     void save({ sprint_id: next })
+  }
+
+  const changeFields = (next: TaskField[]) => {
+    setHiddenFields(next)
+    void save({ hidden_fields: next })
   }
 
   const changeColumn = (columnId: string | null) => {
@@ -139,7 +189,7 @@ export const TaskEditor = ({
 
   return (
     <form.AppForm>
-      <header className="flex items-center justify-between gap-3 px-5 pt-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-3">
         <div className="flex items-center gap-3">
           {heading}
           <SaveStatus state={saveState} className="text-left" />
@@ -151,6 +201,17 @@ export const TaskEditor = ({
             members={members}
             onError={report.failure}
           />
+          {hasPageLink && (
+            <ButtonLink
+              to="/projects/$projectId/tasks/$taskId"
+              params={{ projectId, taskId: task.id }}
+              onClick={(event) => void openPage(event)}
+              className="border border-border bg-transparent text-foreground hover:bg-secondary"
+            >
+              <Maximize2 aria-hidden="true" />
+              Full page
+            </ButtonLink>
+          )}
           {actions}
         </div>
       </header>
@@ -181,7 +242,13 @@ export const TaskEditor = ({
                     .map(({ id, name }) => ({ value: id, label: name }))}
                 />
               </Field>
-              <TaskDetailsFields form={form} fields="details" features={features} members={members}>
+              <TaskDetailsFields
+                form={form}
+                fields="details"
+                features={features}
+                members={members}
+                visible={visible}
+              >
                 <SprintSelect
                   projectId={projectId}
                   currentSprintId={task.sprint_id}
@@ -190,6 +257,22 @@ export const TaskEditor = ({
                 />
               </TaskDetailsFields>
             </fieldset>
+            {visible.includes('docs') && (
+              <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
+            )}
+            {visible.includes('mockups') && (
+              <SidebarDialog title="Mockups" count={mockups.length}>
+                <TaskMockups projectId={projectId} taskId={task.id} onError={report.failure} />
+              </SidebarDialog>
+            )}
+            {visible.includes('commits') && (
+              <SidebarDialog title="Commits" count={commits.length}>
+                <TaskCommits projectId={projectId} task={task} />
+              </SidebarDialog>
+            )}
+            {canEdit && (
+              <TaskFieldsMenu hidden={hiddenFields} filled={filled} onChange={changeFields} />
+            )}
             {canEdit && (
               <div className="col-span-full mt-3 grid gap-[0.45rem]">
                 {sprintId !== null && (
@@ -209,6 +292,13 @@ export const TaskEditor = ({
             </p>
           </>
         }
+        requirements={
+          visible.includes('requirements') ? (
+            <fieldset disabled={!canEdit} className="contents">
+              <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
+            </fieldset>
+          ) : undefined
+        }
       >
         <fieldset disabled={!canEdit} className="contents">
           <TaskSection title="Description">
@@ -216,19 +306,7 @@ export const TaskEditor = ({
               {(field) => <field.TextareaField aria-label="Description" rows={4} />}
             </form.AppField>
           </TaskSection>
-          <TaskSection title="Spec">
-            <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
-          </TaskSection>
         </fieldset>
-        <TaskSection title="Docs">
-          <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
-        </TaskSection>
-        <TaskSection title="Mockups">
-          <TaskMockups projectId={projectId} taskId={task.id} onError={report.failure} />
-        </TaskSection>
-        <TaskSection title="Commits">
-          <TaskCommits projectId={projectId} task={task} />
-        </TaskSection>
         <TaskSection title="Comments">
           <TaskComments
             projectId={projectId}

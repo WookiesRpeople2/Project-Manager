@@ -79,6 +79,14 @@ macro_rules! text_enum {
 
 text_enum!(RepoKind { Github => "github", Local => "local" });
 text_enum!(TaskPriority { Low => "low", Medium => "medium", High => "high", Urgent => "urgent" });
+text_enum!(TaskField {
+    Features => "features",
+    StoryPoints => "story_points",
+    Requirements => "requirements",
+    Docs => "docs",
+    Mockups => "mockups",
+    Commits => "commits",
+});
 text_enum!(SprintStatus { Planned => "planned", Active => "active", Completed => "completed" });
 text_enum!(RoadmapStatus { Planned => "planned", InProgress => "in_progress", Done => "done" });
 text_enum!(MockupKind { Html => "html", Iframe => "iframe", File => "file" });

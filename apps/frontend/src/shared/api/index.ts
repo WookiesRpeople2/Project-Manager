@@ -32,6 +32,7 @@ export type {
   SprintObjective,
   SprintStatus,
   Task,
+  TaskField,
   TaskMockup,
   TaskPriority,
   TaskSpec,

@@ -8,8 +8,8 @@ use super::{
 use crate::http::{
     models::{SprintEndingEvent, StalledTaskEvent},
     services::notifications::{
-        board_url, claim, due_events_sql, stalled_task_age, POLL_INTERVAL, SPRINTS_ENDING_TOMORROW,
-        STALLED_TASKS,
+        board_url, claim, due_events_sql, stalled_task_age, task_url, POLL_INTERVAL,
+        SPRINTS_ENDING_TOMORROW, STALLED_TASKS,
     },
 };
 
@@ -144,7 +144,7 @@ impl EmailChannel {
             }
 
             let age_days = stalled_task_age(&event);
-            let board_url = board_url(&self.frontend_origin, event.project_id);
+            let task_url = task_url(&self.frontend_origin, event.project_id, event.task_id);
             let subject = format!(
                 "TASK-{} has sat in {} for {} days",
                 event.task_number, event.column_name, age_days
@@ -157,7 +157,7 @@ impl EmailChannel {
                 column: &event.column_name,
                 days: age_days,
                 project: &event.project_name,
-                board_url: &board_url,
+                task_url: &task_url,
             })
             .render()
             {

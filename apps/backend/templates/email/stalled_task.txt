@@ -2,5 +2,5 @@ Hi {{ recipient }},
 
 TASK-{{ task_number }} "{{ title }}" assigned to {{ assignee }} has been in "{{ column }}" for {{ days }} days in {{ project }}.
 
-Open the board:
-{{ board_url }}
+Open the task:
+{{ task_url }}

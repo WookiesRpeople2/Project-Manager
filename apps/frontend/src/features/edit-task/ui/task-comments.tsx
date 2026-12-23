@@ -2,6 +2,8 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { z } from 'zod'
 
 import { $api, accountQueries, taskQueries, useCanEdit, type ProjectMember } from '@/shared/api'
+import { initials } from '@/shared/lib/initials'
+import { Avatar, AvatarFallback } from '@/shared/ui/avatar'
 import { Button } from '@/shared/ui/button'
 import { useConfirm } from '@/shared/ui/confirm'
 import { useAppForm } from '@/shared/ui/form'
@@ -61,44 +63,50 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
       {isSuccess && comments.length === 0 && (
         <p className="text-muted-foreground">No comments yet.</p>
       )}
-      <ul className="grid gap-2">
+      <ul className="grid gap-5">
         {comments.map(({ id, author_id, author_name, body, created_at }) => (
-          <li key={id} className="rounded-md border border-border bg-background px-3 py-2">
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 text-sm wrap-anywhere">
-                <strong>{author_name ?? 'Deleted user'}</strong>{' '}
-                <time dateTime={created_at} className="text-muted-foreground">
-                  {dateTime.format(new Date(created_at))}
-                </time>
-              </p>
-              {canEdit && (author_id === user.id || isOwner) && (
-                <Button
-                  variant="outline"
-                  size="xs"
-                  aria-label={`Delete comment by ${author_name ?? 'deleted user'}`}
-                  onClick={() => void removeComment(id)}
-                >
-                  Delete
-                </Button>
-              )}
+          <li key={id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+            <CommentAvatar name={author_name} />
+            <div className="min-w-0">
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <p className="min-w-0 text-sm wrap-anywhere">
+                  <strong>{author_name ?? 'Deleted user'}</strong>{' '}
+                  <time dateTime={created_at} className="ml-1 text-xs text-muted-foreground">
+                    {dateTime.format(new Date(created_at))}
+                  </time>
+                </p>
+                {canEdit && (author_id === user.id || isOwner) && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`Delete comment by ${author_name ?? 'deleted user'}`}
+                    onClick={() => void removeComment(id)}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </div>
+              <Markdown className="border-0 bg-transparent p-0 wrap-anywhere *:first:mt-0 *:last:mb-0">
+                {body}
+              </Markdown>
             </div>
-            <Markdown>{body}</Markdown>
           </li>
         ))}
       </ul>
       {canEdit && (
         <form.AppForm>
-          <form.FormElement className="grid gap-2">
+          <form.FormElement className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border-t border-border pt-4">
+            <CommentAvatar name={user.name} />
             <form.AppField name="body">
               {(field) => (
                 <field.TextareaField
-                  label="Add a comment"
+                  aria-label="Add a comment"
                   rows={3}
-                  placeholder="Markdown works here"
+                  placeholder="Add a comment… Markdown works here"
                 />
               )}
             </form.AppField>
-            <form.SubmitButton className="justify-self-end" pendingLabel="Commenting…">
+            <form.SubmitButton className="col-start-2 justify-self-end" pendingLabel="Commenting…">
               Comment
             </form.SubmitButton>
           </form.FormElement>
@@ -107,3 +115,11 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
     </div>
   )
 }
+
+const CommentAvatar = ({ name }: { name: string | null }) => (
+  <Avatar aria-hidden="true">
+    <AvatarFallback className="bg-brand-soft text-xs text-brand">
+      {name === null ? '?' : initials(name)}
+    </AvatarFallback>
+  </Avatar>
+)

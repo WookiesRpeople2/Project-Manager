@@ -7,6 +7,10 @@ const Dialog = ({ ...props }: DialogPrimitive.Root.Props) => (
   <DialogPrimitive.Root data-slot="dialog" {...props} />
 )
 
+const DialogTrigger = ({ ...props }: DialogPrimitive.Trigger.Props) => (
+  <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+)
+
 const DialogPortal = ({ ...props }: DialogPrimitive.Portal.Props) => (
   <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
 )
@@ -54,4 +58,4 @@ const DialogTitle = ({ className, ...props }: DialogPrimitive.Title.Props) => (
   />
 )
 
-export { Dialog, DialogClose, DialogContent, DialogTitle }
+export { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger }

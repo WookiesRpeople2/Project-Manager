@@ -1190,6 +1190,7 @@ export interface components {
             column_id: string;
             description?: string | null;
             feature_ids?: string[] | null;
+            hidden_fields?: components["schemas"]["TaskFields"] | null;
             priority?: components["schemas"]["TaskPriority"] | null;
             /** Format: uuid */
             sprint_id?: string | null;
@@ -1695,6 +1696,7 @@ export interface components {
             created_at: string;
             description: string;
             feature_ids: string[];
+            hidden_fields: components["schemas"]["TaskFields"];
             /** Format: uuid */
             id: string;
             /** Format: double */
@@ -1734,6 +1736,9 @@ export interface components {
             /** Format: uuid */
             task_id: string;
         };
+        /** @enum {string} */
+        TaskField: "features" | "story_points" | "requirements" | "docs" | "mockups" | "commits";
+        TaskFields: components["schemas"]["TaskField"][];
         TaskMockup: {
             /** Format: date-time */
             created_at: string;
@@ -1830,6 +1835,7 @@ export interface components {
             column_id?: string | null;
             description?: string | null;
             feature_ids?: string[] | null;
+            hidden_fields?: components["schemas"]["TaskFields"] | null;
             priority?: components["schemas"]["TaskPriority"] | null;
             spec?: components["schemas"]["TaskSpec"] | null;
             /** Format: uuid */
@@ -1948,6 +1954,8 @@ export type SyncCommitsResponse = components['schemas']['SyncCommitsResponse'];
 export type Task = components['schemas']['Task'];
 export type TaskComment = components['schemas']['TaskComment'];
 export type TaskCommitCount = components['schemas']['TaskCommitCount'];
+export type TaskField = components['schemas']['TaskField'];
+export type TaskFields = components['schemas']['TaskFields'];
 export type TaskMockup = components['schemas']['TaskMockup'];
 export type TaskPriority = components['schemas']['TaskPriority'];
 export type TaskSpec = components['schemas']['TaskSpec'];

@@ -1,10 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { ChevronDownIcon } from 'lucide-react'
+import { useId } from 'react'
 
 import { $api, documentQueries, taskQueries, useCanEdit } from '@/shared/api'
-import { Button } from '@/shared/ui/button'
-import { useAppForm } from '@/shared/ui/form'
-import { OptionSelect } from '@/shared/ui/option-select'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
+import { Field, FieldLabel } from '@/shared/ui/field'
 
 interface Props {
   projectId: string
@@ -12,17 +18,13 @@ interface Props {
   onError: (error: unknown) => void
 }
 
-const pinnedName = ({ pinned, name }: { pinned: boolean; name: string }) =>
-  pinned ? `[pinned] ${name}` : name
-
-const defaultValues: { documentId: string | null } = { documentId: null }
-
 export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
+  const id = useId()
   const queryClient = useQueryClient()
   const canEdit = useCanEdit(projectId)
   const linkedQuery = taskQueries.documents(projectId, taskId)
-  const linked = useQuery(linkedQuery)
-  const all = useQuery(documentQueries.all(projectId))
+  const { data: linked = [] } = useQuery(linkedQuery)
+  const { data: all = [], isSuccess } = useQuery(documentQueries.all(projectId))
   const refresh = { onSuccess: () => queryClient.invalidateQueries(linkedQuery), onError }
   const link = $api.useMutation(
     'post',
@@ -34,51 +36,44 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
     '/api/projects/{project_id}/tasks/{task_id}/documents/{document_id}',
     refresh,
   )
-
-  const linkedIds = new Set(linked.data?.map(({ id }) => id))
-  const linkable = all.data?.filter(({ id }) => !linkedIds.has(id)) ?? []
   const path = { project_id: projectId, task_id: taskId }
+  const linkedIds = new Set(linked.map((document) => document.id))
 
-  const form = useAppForm({
-    defaultValues,
-    onSubmit: ({ value, formApi }) => {
-      if (value.documentId === null) return
-      link.mutate({ params: { path }, body: { document_id: value.documentId } })
-      formApi.reset()
-    },
-  })
+  const toggle = (documentId: string, isLinked: boolean) =>
+    isLinked
+      ? link.mutate({ params: { path }, body: { document_id: documentId } })
+      : unlink.mutate({ params: { path: { ...path, document_id: documentId } } })
 
   return (
-    <div className="grid gap-[0.9rem]">
-      {canEdit && (
-        <form.AppForm>
-          <form.FormElement className="flex items-center gap-[0.45rem]">
-            <form.AppField name="documentId">
-              {(field) => (
-                <OptionSelect
-                  aria-label="Document to link"
-                  value={field.state.value}
-                  onValueChange={field.handleChange}
-                  options={[
-                    { value: null, label: 'Link a document…' },
-                    ...linkable.map((document) => ({
-                      value: document.id,
-                      label: `${pinnedName(document)} (${document.kind})`,
-                    })),
-                  ]}
-                />
-              )}
-            </form.AppField>
-            <form.Subscribe selector={({ values }) => values.documentId}>
-              {(documentId) => (
-                <form.SubmitButton disabled={documentId === null}>Link</form.SubmitButton>
-              )}
-            </form.Subscribe>
-          </form.FormElement>
-        </form.AppForm>
-      )}
-      {all.data?.length === 0 && (
-        <p className="text-muted-foreground">
+    <Field className="col-span-full">
+      <FieldLabel id={`${id}-label`} htmlFor={id}>
+        Docs
+      </FieldLabel>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          id={id}
+          aria-labelledby={`${id}-label ${id}`}
+          disabled={!canEdit || all.length === 0}
+          className="flex w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-background px-[0.7rem] py-[0.55rem] text-left outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 data-popup-open:border-ring"
+        >
+          {linked.length === 0 ? 'None' : `${linked.length} linked`}
+          <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="max-w-72">
+          {all.map((document) => (
+            <DropdownMenuCheckboxItem
+              key={document.id}
+              checked={linkedIds.has(document.id)}
+              onCheckedChange={(isLinked) => toggle(document.id, isLinked)}
+            >
+              <span className="min-w-0 truncate">{document.name}</span>
+              <small className="font-normal text-muted-foreground">{document.kind}</small>
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {isSuccess && all.length === 0 && (
+        <p className="text-sm font-normal">
           No documents yet. Create one in{' '}
           <Link
             to="/projects/$projectId/documents"
@@ -90,37 +85,23 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
           .
         </p>
       )}
-      {linked.data?.length === 0 && (
-        <p className="text-muted-foreground">No documents linked to this task.</p>
-      )}
-      <ul className="grid gap-2">
-        {linked.data?.map((document) => (
-          <li
-            key={document.id}
-            className="flex items-center justify-between gap-3 rounded-md border border-border px-[0.65rem] py-[0.55rem]"
-          >
-            <Link
-              to="/projects/$projectId/documents"
-              params={{ projectId }}
-              search={{ doc: document.id }}
-              className="min-w-0 flex-1 hover:underline"
-            >
-              {pinnedName(document)}
-              <small className="text-muted-foreground"> {document.kind}</small>
-            </Link>
-            {canEdit && (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  unlink.mutate({ params: { path: { ...path, document_id: document.id } } })
-                }
+      {linked.length > 0 && (
+        <ul className="grid gap-1 font-normal">
+          {linked.map((document) => (
+            <li key={document.id} className="min-w-0">
+              <Link
+                to="/projects/$projectId/documents"
+                params={{ projectId }}
+                search={{ doc: document.id }}
+                title={document.name}
+                className="block truncate text-brand hover:underline"
               >
-                Unlink
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
+                {document.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Field>
   )
 }

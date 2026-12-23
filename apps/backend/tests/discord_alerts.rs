@@ -173,7 +173,7 @@ async fn stalled_task_alerts_link_to_the_task() {
         json!({
             "title": "TASK-12 · Fix login",
             "url": format!(
-                "https://board.example/projects/{}?task={}",
+                "https://board.example/projects/{}/tasks/{}",
                 repository.project, repository.task
             ),
             "color": 0xffb020,
