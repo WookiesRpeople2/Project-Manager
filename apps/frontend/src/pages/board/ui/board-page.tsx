@@ -2,7 +2,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { useMoveTask } from '@/entities/task'
+import { useBoardEvents, useMoveTask } from '@/entities/task'
 import { EditTaskDialog } from '@/features/edit-task'
 import { TaskBoard } from '@/features/task-board'
 import { projectQueries, sprintQueries, useCanEdit } from '@/shared/api'
@@ -10,7 +10,6 @@ import { useFeedback } from '@/shared/lib/use-feedback'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 
 import { filterTasks, NO_FILTER } from '../model/board-filter'
-import { useBoardEvents } from '../model/use-board-events'
 import { BoardToolbar } from './board-toolbar'
 import { NoActiveSprint } from './no-active-sprint'
 

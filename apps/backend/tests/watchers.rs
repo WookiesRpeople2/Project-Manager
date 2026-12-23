@@ -158,7 +158,7 @@ fn messages_link_to_the_task() {
         email: None,
         discord_id: None,
     };
-    let link = format!("https://pm.test/projects/{0}?task={0}", Uuid::nil());
+    let link = format!("https://pm.test/projects/{0}/tasks/{0}", Uuid::nil());
 
     let (html, text) = render(&update, "https://pm.test/").unwrap();
     assert!(html.contains(&link) && text.contains(&link));

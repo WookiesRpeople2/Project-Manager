@@ -1,5 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 
+import { projectQueries, taskQueries, useProjectSocket, type ProjectEvent } from '@/shared/api'
+
 import {
   removeColumn,
   removeTask,
@@ -7,8 +9,7 @@ import {
   upsertColumn,
   upsertFeature,
   upsertTask,
-} from '@/entities/task'
-import { projectQueries, taskQueries, useProjectSocket, type ProjectEvent } from '@/shared/api'
+} from './board-cache'
 
 interface BoardContext {
   queryClient: QueryClient

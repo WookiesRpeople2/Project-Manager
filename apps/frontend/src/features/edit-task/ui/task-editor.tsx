@@ -1,5 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { Maximize2 } from 'lucide-react'
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 
 import {
   TaskDetailsFields,
@@ -18,6 +28,7 @@ import { positionAt, byPosition } from '@/shared/lib/ordering'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { useSaveState } from '@/shared/lib/use-save-state'
 import { Button } from '@/shared/ui/button'
+import { ButtonLink } from '@/shared/ui/button-link'
 import { useConfirm } from '@/shared/ui/confirm'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 import { Field, FieldLabel } from '@/shared/ui/field'
@@ -41,6 +52,7 @@ interface Props {
   board: ProjectBoard
   heading: ReactNode
   actions: ReactNode
+  hasPageLink?: boolean
   onDeleted: () => void
   onUpdated?: (task: Task) => void
 }
@@ -51,11 +63,13 @@ export const TaskEditor = ({
   board,
   heading,
   actions,
+  hasPageLink = false,
   onDeleted,
   onUpdated,
 }: Props) => {
   const { columns, features, members } = board
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const updateTask = useUpdateTask(projectId)
   const deleteTask = useDeleteTask(projectId)
   const confirm = useConfirm()
@@ -68,6 +82,7 @@ export const TaskEditor = ({
   const [initialValues] = useState(() => taskFormValues(task))
   const savedValues = useRef(initialValues)
   const isDeleted = useRef(false)
+  const lastSave = useRef(Promise.resolve())
 
   const save = async (patch: Parameters<typeof updateTask>[1]) => {
     report.clear()
@@ -92,12 +107,24 @@ export const TaskEditor = ({
     onSubmit: async ({ value }) => {
       if (isDeleted.current || isSameForm(value, savedValues.current)) return
       savedValues.current = value
-      await save({ title: value.title, ...value.details, spec: value.spec })
+      lastSave.current = save({ title: value.title, ...value.details, spec: value.spec })
+      await lastSave.current
     },
   })
 
   const flush = useEffectEvent(() => void form.handleSubmit())
   useEffect(() => () => flush(), [])
+
+  const openPage = async (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    await lastSave.current
+    await form.handleSubmit()
+    await navigate({
+      to: '/projects/$projectId/tasks/$taskId',
+      params: { projectId, taskId: task.id },
+    })
+  }
 
   const changeSprint = (next: string | null) => {
     setSprintId(next)
@@ -139,7 +166,7 @@ export const TaskEditor = ({
 
   return (
     <form.AppForm>
-      <header className="flex items-center justify-between gap-3 px-5 pt-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-3">
         <div className="flex items-center gap-3">
           {heading}
           <SaveStatus state={saveState} className="text-left" />
@@ -151,6 +178,17 @@ export const TaskEditor = ({
             members={members}
             onError={report.failure}
           />
+          {hasPageLink && (
+            <ButtonLink
+              to="/projects/$projectId/tasks/$taskId"
+              params={{ projectId, taskId: task.id }}
+              onClick={(event) => void openPage(event)}
+              className="border border-border bg-transparent text-foreground hover:bg-secondary"
+            >
+              <Maximize2 aria-hidden="true" />
+              Full page
+            </ButtonLink>
+          )}
           {actions}
         </div>
       </header>

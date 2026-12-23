@@ -19,10 +19,11 @@ export const EditTaskDialog = ({ projectId, task, board, onClose, onUpdated }: P
         task={task}
         board={board}
         heading={
-          <DialogTitle className="font-mono text-sm font-medium text-muted-foreground">
+          <DialogTitle className="font-mono text-sm font-medium whitespace-nowrap text-muted-foreground">
             TASK-{task.task_number}
           </DialogTitle>
         }
+        hasPageLink
         actions={<DialogClose>Close</DialogClose>}
         onDeleted={onClose}
         onUpdated={onUpdated}

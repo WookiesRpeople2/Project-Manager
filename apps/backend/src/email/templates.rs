@@ -102,7 +102,7 @@ define_email! {
         column: &'a str,
         days: i64,
         project: &'a str,
-        board_url: &'a str,
+        task_url: &'a str,
     }
 }
 

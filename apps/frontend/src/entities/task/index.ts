@@ -16,6 +16,7 @@ export {
   taskTitleSchema,
   type TaskFormValues,
 } from './model/task-form'
+export { useBoardEvents } from './model/use-board-events'
 export { FeatureChip } from './ui/feature-chip'
 export { TaskDetailsFields } from './ui/task-details-fields'
 export { TaskLayout } from './ui/task-layout'
