@@ -3,17 +3,21 @@ import type {
   FileTreeRenameEvent,
   FileTreeRowDecoration,
   FileTreeRowDecorationContext,
-  FileTreeSortEntry,
 } from '@pierre/trees'
 import { FileTree as FileTreeView, useFileTree } from '@pierre/trees/react'
-import { FolderOutput, Pencil, Pin, PinOff, Trash } from 'lucide-react'
-import { useEffect, useMemo, useRef, type DragEvent } from 'react'
+import { FilePlus, FolderOutput, FolderPlus, Pencil, Pin, PinOff, Trash } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 
 import { useCanEdit, type DocFolder, type Document } from '@/shared/api'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
+import { useConfirm } from '@/shared/ui/confirm'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 
 import { useDocumentMutations, useFolderMutations } from '../api/use-document-mutations'
+import { readCollapsedFolders, rememberCollapsedFolders } from '../model/collapsed-folders'
 import {
+  compareLibraryPaths,
+  libraryEntry,
   libraryLeafName,
   libraryParentPath,
   libraryTree,
@@ -22,10 +26,8 @@ import {
   type LibraryTree,
 } from '../model/library-tree'
 
-const MENU =
-  'grid min-w-[160px] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-panel'
-const MENU_ITEM =
-  'flex items-center gap-1.5 rounded-sm px-[0.65rem] py-2 text-left font-semibold hover:bg-accent'
+const HIDE_ROWS =
+  ":host([data-no-match]) :is([data-type='item'], [data-type='context-menu-anchor']) { display: none }"
 
 interface Props {
   projectId: string
@@ -35,6 +37,8 @@ interface Props {
   report: FeedbackReport
   onOpenFolder: (folderId: string | null) => void
   onSelect: (documentId: string) => void
+  onCreateDocument: (folderId: string) => void
+  onCreateFolder: (parentId: string) => void
 }
 
 interface Actions {
@@ -47,10 +51,12 @@ interface Actions {
   restore: () => void
 }
 
-const rank = (entry: LibraryEntry | undefined, isDirectory: boolean) => {
-  if (isDirectory) return 0
-  if (entry?.kind === 'document' && entry.pinned) return 1
-  return 2
+const expandedPaths = (tree: LibraryTree, collapsed: ReadonlySet<string>) => {
+  const folders = [...tree.byPath.values()].filter(({ kind }) => kind === 'folder')
+  const closed = folders.filter(({ id }) => collapsed.has(id))
+  return folders
+    .map(({ path }) => path)
+    .filter((path) => !closed.some((folder) => path.startsWith(folder.path)))
 }
 
 export const DocumentTree = ({
@@ -61,26 +67,28 @@ export const DocumentTree = ({
   report,
   onOpenFolder,
   onSelect,
+  onCreateDocument,
+  onCreateFolder,
 }: Props) => {
   const tree = useMemo(() => libraryTree(folders, documents), [folders, documents])
   const canEdit = useCanEdit(projectId)
   const documentMutations = useDocumentMutations()
   const folderMutations = useFolderMutations(projectId)
+  const confirm = useConfirm()
   const actions = useRef<Actions | null>(null)
+  const [initialCollapsed] = useState(() => readCollapsedFolders(projectId))
+  const collapsed = useRef(initialCollapsed)
+  const [hasNoMatch, setHasNoMatch] = useState(false)
   const { model } = useFileTree({
     paths: tree.paths,
-    initialExpansion: 'open',
+    initialExpansion: 'closed',
+    flattenEmptyDirectories: false,
+    initialExpandedPaths: expandedPaths(tree, initialCollapsed),
+    composition: { contextMenu: { triggerMode: 'both' } },
+    unsafeCSS: HIDE_ROWS,
     search: true,
-    labels: { searchPlaceholder: 'Find a doc…' },
-    sort: (left: FileTreeSortEntry, right: FileTreeSortEntry) => {
-      const current = actions.current?.tree
-      const leftEntry = current?.byPath.get(left.path)
-      const rightEntry = current?.byPath.get(right.path)
-      return (
-        rank(leftEntry, left.isDirectory) - rank(rightEntry, right.isDirectory) ||
-        left.basename.localeCompare(right.basename)
-      )
-    },
+    labels: { searchPlaceholder: 'Find a doc…', contextMenuTrigger: 'Actions' },
+    sort: (left, right) => compareLibraryPaths(actions.current?.tree ?? tree, left, right),
     dragAndDrop: canEdit && {
       onDropComplete: (event) => actions.current?.drop(event),
       onDropError: (message) => actions.current?.fail(message),
@@ -109,7 +117,11 @@ export const DocumentTree = ({
       decorate: ({ item }) => {
         const entry = actions.current?.tree.byPath.get(item.path)
         if (entry?.kind !== 'document') return null
-        return { text: entry.pinned ? `${entry.kindLabel} · pinned` : entry.kindLabel }
+        const labels = [
+          ...(entry.kindLabel === 'md' ? [] : [entry.kindLabel]),
+          ...(entry.pinned ? ['pinned'] : []),
+        ]
+        return labels.length === 0 ? null : { text: labels.join(' · ') }
       },
       select: (paths) => {
         const path = paths.at(-1)
@@ -124,7 +136,7 @@ export const DocumentTree = ({
         onOpenFolder(entry.id)
       },
       rename: (event) => {
-        const entry = actions.current?.tree.byPath.get(event.sourcePath)
+        const entry = libraryEntry(tree, event.sourcePath)
         if (entry == null) return
         const name = libraryLeafName(event.destinationPath).trim()
         if (name === '') {
@@ -189,7 +201,7 @@ export const DocumentTree = ({
           report.failure(error)
         }
         for (const path of event.draggedPaths) {
-          const entry = actions.current?.tree.byPath.get(path)
+          const entry = libraryEntry(tree, path)
           if (entry == null) continue
           if (entry.kind === 'folder') {
             if (entry.parentId === nextParentId) continue
@@ -229,20 +241,34 @@ export const DocumentTree = ({
       return
     }
     if (applied.current === signature) return
-    const expanded = tree.paths.filter((path) => {
-      const item = model.getItem(path)
-      return item != null && 'isExpanded' in item && item.isExpanded()
-    })
     applied.current = signature
-    model.resetPaths(tree.paths, { initialExpandedPaths: expanded })
+    model.resetPaths(tree.paths, { initialExpandedPaths: expandedPaths(tree, collapsed.current) })
   }, [model, signature, tree])
 
+  useEffect(
+    () =>
+      model.subscribe(() => {
+        const isSearching = model.getSearchValue() !== ''
+        setHasNoMatch(isSearching && model.getSearchMatchingPaths().length === 0)
+        if (isSearching) return
+        const next = new Set<string>()
+        for (const { kind, id, path } of actions.current?.tree.byPath.values() ?? []) {
+          const item = model.getItem(path)
+          if (kind === 'folder' && item != null && 'isExpanded' in item && !item.isExpanded())
+            next.add(id)
+        }
+        collapsed.current = next
+        rememberCollapsedFolders(projectId, next)
+      }),
+    [model, projectId],
+  )
+
+  const selectedPath = selectedId === null ? undefined : tree.byDocumentId.get(selectedId)
+
   useEffect(() => {
-    if (selectedId == null) return
-    const path = tree.byDocumentId.get(selectedId)
-    if (path == null) return
+    if (selectedPath === undefined) return
     const ancestors: string[] = []
-    let parent = libraryParentPath(path)
+    let parent = libraryParentPath(selectedPath)
     while (parent !== '') {
       ancestors.push(parent)
       parent = libraryParentPath(parent)
@@ -251,6 +277,11 @@ export const DocumentTree = ({
       const item = model.getItem(ancestor)
       if (item != null && 'expand' in item) item.expand()
     }
+  }, [model, selectedPath])
+
+  useEffect(() => {
+    const path = selectedId === null ? undefined : tree.byDocumentId.get(selectedId)
+    if (path === undefined) return
     const selected = model.getSelectedPaths()
     if (selected.length === 1 && selected[0] === path) return
     for (const current of selected) model.getItem(current)?.deselect()
@@ -286,9 +317,7 @@ export const DocumentTree = ({
     if (droppedPath === '') return
     const hit = event.currentTarget.shadowRoot?.elementFromPoint(event.clientX, event.clientY)
     if (hit instanceof Element && hit.closest('[data-type="item"]') != null) return
-    const entry =
-      tree.byPath.get(droppedPath) ??
-      tree.byPath.get(droppedPath.endsWith('/') ? droppedPath : `${droppedPath}/`)
+    const entry = libraryEntry(tree, droppedPath)
     if (entry == null) return
     moveEntryToRoot(entry)
   }
@@ -298,109 +327,146 @@ export const DocumentTree = ({
   }
 
   return (
-    <FileTreeView
-      model={model}
-      className="h-[calc(100dvh-16rem)] min-h-60"
-      style={{
-        '--trees-bg-override': 'transparent',
-        '--trees-fg-override': 'var(--foreground)',
-        '--trees-fg-muted-override': 'var(--muted-foreground)',
-        '--trees-accent-override': 'var(--brand)',
-        '--trees-selected-bg-override': 'var(--brand-soft)',
-        '--trees-selected-fg-override': 'var(--foreground)',
-        '--trees-border-color-override': 'var(--border)',
-        '--trees-font-family-override': 'var(--font-sans)',
-        '--trees-focus-ring-color-override': 'var(--brand)',
-        '--trees-search-bg-override': 'var(--background)',
-        '--trees-search-fg-override': 'var(--foreground)',
-        '--trees-input-bg-override': 'var(--background)',
-        '--trees-padding-inline-override': '0px',
-        '--trees-item-margin-x-override': '0px',
-        '--trees-border-radius-override': 'var(--radius)',
-      }}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes('text/plain')) event.preventDefault()
-      }}
-      onDrop={canEdit ? dropOnEmptySpace : undefined}
-      renderContextMenu={
-        !canEdit
-          ? undefined
-          : (item, context) => {
-              const entry = tree.byPath.get(item.path)
-              if (entry == null) return null
-              const atRoot =
-                entry.kind === 'folder' ? entry.parentId === null : entry.folderId === null
-              const remove = () => {
-                context.close()
-                report.clear()
-                const onError = report.failure
-                if (entry.kind === 'folder') {
-                  folderMutations.remove.mutate(
-                    { params: { path: { project_id: projectId, folder_id: entry.id } } },
+    <div className="relative flex min-h-60 flex-1 flex-col max-[800px]:h-80 max-[800px]:flex-none">
+      {hasNoMatch && (
+        <output className="absolute inset-x-1 top-12 text-sm text-muted-foreground">
+          No docs match.
+        </output>
+      )}
+      <FileTreeView
+        model={model}
+        data-no-match={hasNoMatch ? '' : undefined}
+        className="min-h-0 flex-1"
+        style={{
+          '--trees-bg-override': 'transparent',
+          '--trees-fg-override': 'var(--foreground)',
+          '--trees-fg-muted-override': 'var(--muted-foreground)',
+          '--trees-accent-override': 'var(--brand)',
+          '--trees-selected-bg-override': 'var(--brand-soft)',
+          '--trees-selected-fg-override': 'var(--foreground)',
+          '--trees-border-color-override': 'var(--border)',
+          '--trees-font-family-override': 'var(--font-sans)',
+          '--trees-focus-ring-color-override': 'var(--brand)',
+          '--trees-search-bg-override': 'var(--background)',
+          '--trees-search-fg-override': 'var(--foreground)',
+          '--trees-input-bg-override': 'var(--background)',
+          '--trees-padding-inline-override': '0px',
+          '--trees-item-margin-x-override': '0px',
+          '--trees-border-radius-override': 'var(--radius)',
+        }}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('text/plain')) event.preventDefault()
+        }}
+        onDrop={canEdit ? dropOnEmptySpace : undefined}
+        renderContextMenu={
+          !canEdit
+            ? undefined
+            : (item, context) => {
+                const entry = tree.byPath.get(item.path)
+                if (entry == null) return null
+                const atRoot =
+                  entry.kind === 'folder' ? entry.parentId === null : entry.folderId === null
+                const remove = async () => {
+                  context.close()
+                  const isConfirmed = await confirm({
+                    title: `Delete “${entry.name}”?`,
+                    description:
+                      entry.kind === 'folder'
+                        ? 'Its subfolders are deleted too. Docs inside move to the top of the library.'
+                        : 'This cannot be undone.',
+                    action: 'Delete',
+                  })
+                  if (!isConfirmed) return
+                  report.clear()
+                  const onError = report.failure
+                  if (entry.kind === 'folder') {
+                    folderMutations.remove.mutate(
+                      { params: { path: { project_id: projectId, folder_id: entry.id } } },
+                      { onError },
+                    )
+                    return
+                  }
+                  documentMutations.remove.mutate(
+                    { params: { path: { project_id: projectId, doc_id: entry.id } } },
                     { onError },
                   )
-                  return
                 }
-                documentMutations.remove.mutate(
-                  { params: { path: { project_id: projectId, doc_id: entry.id } } },
-                  { onError },
+                return (
+                  <DropdownMenu open onOpenChange={(isOpen) => !isOpen && context.close()}>
+                    <DropdownMenuContent
+                      anchor={{ getBoundingClientRect: () => DOMRect.fromRect(context.anchorRect) }}
+                      finalFocus={false}
+                      data-file-tree-context-menu-root="true"
+                    >
+                      {entry.kind === 'folder' && (
+                        <>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              context.close({ restoreFocus: false })
+                              onCreateDocument(entry.id)
+                            }}
+                          >
+                            <FilePlus />
+                            New doc here
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              context.close({ restoreFocus: false })
+                              const folder = model.getItem(entry.path)
+                              if (folder != null && 'expand' in folder) folder.expand()
+                              onCreateFolder(entry.id)
+                            }}
+                          >
+                            <FolderPlus />
+                            New folder here
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                      <DropdownMenuItem
+                        onClick={() => {
+                          context.close({ restoreFocus: false })
+                          model.startRenaming(item.path)
+                        }}
+                      >
+                        <Pencil />
+                        Rename
+                      </DropdownMenuItem>
+                      {!atRoot && (
+                        <DropdownMenuItem
+                          onClick={() => {
+                            context.close()
+                            moveEntryToRoot(entry)
+                          }}
+                        >
+                          <FolderOutput />
+                          Move to root
+                        </DropdownMenuItem>
+                      )}
+                      {entry.kind === 'document' && (
+                        <DropdownMenuItem
+                          onClick={() => {
+                            context.close()
+                            report.clear()
+                            documentMutations.togglePin.mutate(
+                              { params: { path: { project_id: projectId, doc_id: entry.id } } },
+                              { onError: report.failure },
+                            )
+                          }}
+                        >
+                          {entry.pinned ? <PinOff /> : <Pin />}
+                          {entry.pinned ? 'Unpin' : 'Pin'}
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
+                        <Trash />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )
               }
-              return (
-                <div className={MENU} data-file-tree-context-menu-root="true">
-                  <button
-                    type="button"
-                    className={MENU_ITEM}
-                    onClick={() => {
-                      context.close({ restoreFocus: false })
-                      model.startRenaming(item.path)
-                    }}
-                  >
-                    <Pencil />
-                    Rename
-                  </button>
-                  {!atRoot && (
-                    <button
-                      type="button"
-                      className={MENU_ITEM}
-                      onClick={() => {
-                        context.close()
-                        moveEntryToRoot(entry)
-                      }}
-                    >
-                      <FolderOutput />
-                      Move to root
-                    </button>
-                  )}
-                  {entry.kind === 'document' && (
-                    <button
-                      type="button"
-                      className={MENU_ITEM}
-                      onClick={() => {
-                        context.close()
-                        report.clear()
-                        documentMutations.togglePin.mutate(
-                          { params: { path: { project_id: projectId, doc_id: entry.id } } },
-                          { onError: report.failure },
-                        )
-                      }}
-                    >
-                      {entry.pinned ? <PinOff /> : <Pin />}
-                      {entry.pinned ? 'Unpin' : 'Pin'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`${MENU_ITEM} text-destructive`}
-                    onClick={remove}
-                  >
-                    <Trash />
-                    Delete
-                  </button>
-                </div>
-              )
-            }
-      }
-    />
+        }
+      />
+    </div>
   )
 }
