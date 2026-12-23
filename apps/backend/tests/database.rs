@@ -170,6 +170,7 @@ async fn tasks_are_created_found_changed_and_deleted() {
                 column_id: todo,
                 description: None,
                 priority: Some(TaskPriority::High),
+                story_points: Some(3),
                 feature_ids: None,
                 assignee_id: Some(owner),
                 sprint_id: None,
@@ -178,6 +179,7 @@ async fn tasks_are_created_found_changed_and_deleted() {
         .await
         .unwrap();
     assert_eq!(task.priority, TaskPriority::High);
+    assert_eq!(task.story_points, Some(3));
     assert_eq!(task.position, 0.0);
     assert_eq!(
         tasks.fetch_task(project.id, task.id).await.unwrap().title,
@@ -234,6 +236,7 @@ async fn tasks_are_created_found_changed_and_deleted() {
             UpdateTaskRequest {
                 title: Some("Write more tests".into()),
                 description: None,
+                story_points: None,
                 priority: None,
                 spec: None,
                 column_id: None,

@@ -25,6 +25,7 @@ pub struct Model {
     pub assignee_id: Option<Uuid>,
     pub sprint_id: Option<Uuid>,
     pub column_entered_at: DateTimeUtc,
+    pub story_points: Option<i32>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

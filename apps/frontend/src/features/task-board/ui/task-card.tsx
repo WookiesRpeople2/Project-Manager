@@ -95,8 +95,9 @@ export const TaskCardContent = ({
         )}
       </h3>
       {goal !== '' && <p className="text-[0.82rem] text-muted-foreground">{goal}</p>}
-      {(commitCount > 0 || criteria.length > 0) && (
+      {(task.story_points !== null || commitCount > 0 || criteria.length > 0) && (
         <div className="inline-flex flex-wrap gap-[0.3rem]">
+          {task.story_points !== null && <Badge>{pluralize(task.story_points, 'point')}</Badge>}
           {commitCount > 0 && <Badge>{pluralize(commitCount, 'commit')}</Badge>}
           {criteria.length > 0 && (
             <Badge>

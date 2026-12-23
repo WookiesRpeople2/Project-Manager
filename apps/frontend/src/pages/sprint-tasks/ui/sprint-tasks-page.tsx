@@ -2,19 +2,19 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { useDeleteTask } from '@/entities/task'
-import { EditTaskDrawer } from '@/features/edit-task'
-import { TaskBoard, useMoveTask } from '@/features/task-board'
+import { useDeleteTask, useMoveTask } from '@/entities/task'
+import { EditTaskDialog } from '@/features/edit-task'
+import { TaskBoard } from '@/features/task-board'
 import { projectQueries, sprintQueries, useCanEdit, type Task } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Badge } from '@/shared/ui/badge'
 import { useConfirm } from '@/shared/ui/confirm'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 
-import { CreateTaskDrawer } from './create-task-drawer'
+import { CreateTaskDialog } from './create-task-dialog'
 import { SprintSummary } from './sprint-summary'
 
-type OpenDrawer = { kind: 'edit'; taskId: string } | { kind: 'create'; columnId: string }
+type OpenDialog = { kind: 'edit'; taskId: string } | { kind: 'create'; columnId: string }
 
 const route = getRouteApi('/_authed/projects/$projectId/sprints/$sprintId/tasks')
 
@@ -24,7 +24,7 @@ export const SprintTasksPage = () => {
   const { data: board } = useSuspenseQuery(projectQueries.board(projectId))
   const { data: commitCounts } = useSuspenseQuery(projectQueries.commitCounts(projectId))
   const { feedback, report } = useFeedback()
-  const [drawer, setDrawer] = useState<OpenDrawer | null>(null)
+  const [dialog, setDialog] = useState<OpenDialog | null>(null)
   const moveTask = useMoveTask(projectId, report.failure)
   const deleteTask = useDeleteTask(projectId)
   const confirm = useConfirm()
@@ -37,8 +37,8 @@ export const SprintTasksPage = () => {
   const isCompleted = sprint.status === 'completed'
   const canEdit = useCanEdit(projectId)
   const isReadOnly = isCompleted || !canEdit
-  const edited = drawer?.kind === 'edit' && board.tasks.find(({ id }) => id === drawer.taskId)
-  const closeDrawer = () => setDrawer(null)
+  const edited = dialog?.kind === 'edit' && board.tasks.find(({ id }) => id === dialog.taskId)
+  const closeDialog = () => setDialog(null)
 
   const removeTask = async (task: Task) => {
     const isConfirmed = await confirm({
@@ -79,7 +79,7 @@ export const SprintTasksPage = () => {
             board={board}
             tasks={tasks}
             commitCounts={countsByTask}
-            onOpenTask={({ id }) => setDrawer({ kind: 'edit', taskId: id })}
+            onOpenTask={({ id }) => setDialog({ kind: 'edit', taskId: id })}
             onMove={
               isReadOnly
                 ? undefined
@@ -93,38 +93,37 @@ export const SprintTasksPage = () => {
                     )
             }
             onAddTask={
-              isReadOnly ? undefined : (columnId) => setDrawer({ kind: 'create', columnId })
+              isReadOnly ? undefined : (columnId) => setDialog({ kind: 'create', columnId })
             }
             onDeleteTask={isReadOnly ? undefined : (task) => void removeTask(task)}
           />
         </section>
       </div>
 
-      {drawer?.kind === 'create' && (
-        <CreateTaskDrawer
+      {dialog?.kind === 'create' && (
+        <CreateTaskDialog
           projectId={projectId}
           sprintId={sprintId}
-          columnId={drawer.columnId}
+          columnId={dialog.columnId}
           features={board.features}
           members={board.members}
-          onClose={closeDrawer}
+          onClose={closeDialog}
           onCreated={(task) => {
-            setDrawer({ kind: 'edit', taskId: task.id })
+            setDialog({ kind: 'edit', taskId: task.id })
             report.success(`Created TASK-${task.task_number}`)
           }}
         />
       )}
       {edited && (
-        <EditTaskDrawer
+        <EditTaskDialog
           key={edited.id}
           projectId={projectId}
           task={edited}
-          features={board.features}
-          members={board.members}
-          onClose={closeDrawer}
+          board={board}
+          onClose={closeDialog}
           onUpdated={(task) => {
             if (task.sprint_id === sprintId) return
-            closeDrawer()
+            closeDialog()
             report.success(`TASK-${task.task_number} removed from sprint`)
           }}
         />

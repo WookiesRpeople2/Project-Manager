@@ -30,6 +30,7 @@ impl TaskRepository for TaskRepositoryFixture {
             priority: body.priority.unwrap_or(TaskPriority::Medium),
             assignee_id: body.assignee_id,
             sprint_id: body.sprint_id,
+            story_points: body.story_points,
             feature_ids: body.feature_ids.unwrap_or_default(),
             spec: Default::default(),
             position: 0.0,
@@ -121,6 +122,7 @@ async fn shared_task_service_authorizes_validates_and_publishes_creation() {
         column_id: column,
         description: None,
         priority: None,
+        story_points: None,
         assignee_id: None,
         sprint_id: None,
         feature_ids: None,
@@ -134,6 +136,16 @@ async fn shared_task_service_authorizes_validates_and_publishes_creation() {
         tasks.create(member, project, request("   ")).await,
         Err(AppError::BadRequest(_))
     ));
+    for story_points in [Some(-1), Some(101)] {
+        let body = CreateTaskRequest {
+            story_points,
+            ..request("Estimated")
+        };
+        assert!(matches!(
+            tasks.create(member, project, body).await,
+            Err(AppError::BadRequest(_))
+        ));
+    }
     assert!(matches!(
         subscriber.try_recv(),
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)

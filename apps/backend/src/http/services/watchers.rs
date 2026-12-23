@@ -140,6 +140,12 @@ async fn describe(
     if before.priority != after.priority {
         changes.push(format!("set the priority to {}", after.priority.as_str()));
     }
+    if before.story_points != after.story_points {
+        changes.push(match after.story_points {
+            Some(points) => format!("set the story points to {points}"),
+            None => "removed the story points".into(),
+        });
+    }
     let edits = [
         (before.title != after.title, "changed the title"),
         (

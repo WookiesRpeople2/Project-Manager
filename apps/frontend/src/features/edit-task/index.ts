@@ -1,1 +1,1 @@
-export { EditTaskDrawer } from './ui/edit-task-drawer'
+export { EditTaskDialog } from './ui/edit-task-dialog'
