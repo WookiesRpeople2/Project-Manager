@@ -14,8 +14,8 @@ export const TaskCommits = ({ projectId, task }: Props) => {
   return (
     <div className="grid gap-[0.9rem]">
       <p className="text-muted-foreground">
-        Commits that mention <code>TASK-{task.task_number}</code> or{' '}
-        <code>#{task.task_number}</code> link automatically when repos are synced.
+        Commits that mention <code>TASK-{task.task_number}</code> link automatically when repos are
+        synced.
       </p>
       {isSuccess && commits.length === 0 && (
         <p className="text-muted-foreground">

@@ -368,7 +368,7 @@ impl TaskRepository for DatabaseConnection {
     }
 
     async fn tasks(&self, project_id: Uuid, query: String) -> AppResult<Vec<(i32, String)>> {
-        let number = query.trim_start_matches('#').to_owned();
+        let number = strip_task_prefix(&query).to_owned();
         Ok(tasks::Entity::find()
             .select_only()
             .columns([tasks::Column::TaskNumber, tasks::Column::Title])
@@ -439,6 +439,14 @@ impl TaskRepository for DatabaseConnection {
             .into_tuple()
             .all(self)
             .await?)
+    }
+}
+
+/// Leaves `12` from `TASK-12`, `#12` or `12`.
+pub fn strip_task_prefix(key: &str) -> &str {
+    match key.split_at_checked("TASK-".len()) {
+        Some((prefix, number)) if prefix.eq_ignore_ascii_case("TASK-") => number,
+        _ => key.trim_start_matches('#'),
     }
 }
 
