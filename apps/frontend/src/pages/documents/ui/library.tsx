@@ -142,33 +142,28 @@ export const Library = ({
       </div>
 
       {canEdit && (
-        <div className="my-2 grid gap-1">
+        <div className="my-2 flex items-center gap-1">
           <Button
             variant="outline"
+            className="min-w-0 flex-1"
             disabled={documentMutations.create.isPending}
             onClick={() => createDocument(targetId)}
           >
             <FilePlus />
-            New doc
-          </Button>
-          <p className="flex h-6 min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate">
-              Adds to{' '}
-              <strong className="text-foreground">
-                {target?.name ?? 'the top of the library'}
-              </strong>
+            <span className="truncate">
+              {target === undefined ? 'New doc' : `New doc in ${target.name}`}
             </span>
-            {target !== undefined && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Add to the top of the library instead"
-                onClick={() => onOpenFolder(null)}
-              >
-                <X />
-              </Button>
-            )}
-          </p>
+          </Button>
+          {target !== undefined && (
+            <Button
+              variant="ghost"
+              className={ACTION}
+              aria-label="Add to the top of the library instead"
+              onClick={() => onOpenFolder(null)}
+            >
+              <X />
+            </Button>
+          )}
         </div>
       )}
 

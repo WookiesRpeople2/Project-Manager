@@ -14,7 +14,7 @@ import { useConfirm } from '@/shared/ui/confirm'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/shared/ui/dropdown-menu'
 
 import { useDocumentMutations, useFolderMutations } from '../api/use-document-mutations'
-import { readCollapsedFolders, rememberCollapsedFolders } from '../model/collapsed-folders'
+import { readExpandedFolders, rememberExpandedFolders } from '../model/expanded-folders'
 import {
   compareLibraryPaths,
   libraryEntry,
@@ -27,7 +27,7 @@ import {
 } from '../model/library-tree'
 
 const HIDE_ROWS =
-  ":host([data-no-match]) :is([data-type='item'], [data-type='context-menu-anchor']) { display: none }"
+  ":host([data-no-match]) :is([data-type='item'], [data-type='context-menu-anchor']) { visibility: hidden }"
 
 interface Props {
   projectId: string
@@ -51,9 +51,9 @@ interface Actions {
   restore: () => void
 }
 
-const expandedPaths = (tree: LibraryTree, collapsed: ReadonlySet<string>) => {
+const expandedPaths = (tree: LibraryTree, expanded: ReadonlySet<string>) => {
   const folders = [...tree.byPath.values()].filter(({ kind }) => kind === 'folder')
-  const closed = folders.filter(({ id }) => collapsed.has(id))
+  const closed = folders.filter(({ id }) => !expanded.has(id))
   return folders
     .map(({ path }) => path)
     .filter((path) => !closed.some((folder) => path.startsWith(folder.path)))
@@ -76,14 +76,14 @@ export const DocumentTree = ({
   const folderMutations = useFolderMutations(projectId)
   const confirm = useConfirm()
   const actions = useRef<Actions | null>(null)
-  const [initialCollapsed] = useState(() => readCollapsedFolders(projectId))
-  const collapsed = useRef(initialCollapsed)
+  const [initialExpanded] = useState(() => readExpandedFolders(projectId))
+  const expanded = useRef(initialExpanded)
   const [hasNoMatch, setHasNoMatch] = useState(false)
   const { model } = useFileTree({
     paths: tree.paths,
     initialExpansion: 'closed',
     flattenEmptyDirectories: false,
-    initialExpandedPaths: expandedPaths(tree, initialCollapsed),
+    initialExpandedPaths: expandedPaths(tree, initialExpanded),
     composition: { contextMenu: { triggerMode: 'both' } },
     unsafeCSS: HIDE_ROWS,
     search: true,
@@ -242,7 +242,7 @@ export const DocumentTree = ({
     }
     if (applied.current === signature) return
     applied.current = signature
-    model.resetPaths(tree.paths, { initialExpandedPaths: expandedPaths(tree, collapsed.current) })
+    model.resetPaths(tree.paths, { initialExpandedPaths: expandedPaths(tree, expanded.current) })
   }, [model, signature, tree])
 
   useEffect(
@@ -251,14 +251,15 @@ export const DocumentTree = ({
         const isSearching = model.getSearchValue() !== ''
         setHasNoMatch(isSearching && model.getSearchMatchingPaths().length === 0)
         if (isSearching) return
-        const next = new Set<string>()
+        const next = new Set(expanded.current)
         for (const { kind, id, path } of actions.current?.tree.byPath.values() ?? []) {
           const item = model.getItem(path)
-          if (kind === 'folder' && item != null && 'isExpanded' in item && !item.isExpanded())
-            next.add(id)
+          if (kind !== 'folder' || item == null || !('isExpanded' in item)) continue
+          if (item.isExpanded()) next.add(id)
+          else next.delete(id)
         }
-        collapsed.current = next
-        rememberCollapsedFolders(projectId, next)
+        expanded.current = next
+        rememberExpandedFolders(projectId, next)
       }),
     [model, projectId],
   )
