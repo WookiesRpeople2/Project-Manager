@@ -1,4 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useStore } from '@tanstack/react-form'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Maximize2 } from 'lucide-react'
 import {
@@ -12,7 +13,9 @@ import {
 } from 'react'
 
 import {
+  filledFields,
   TaskDetailsFields,
+  TaskFieldsMenu,
   taskFormValues,
   TaskLayout,
   TaskSection,
@@ -21,9 +24,10 @@ import {
   useDeleteTask,
   useMoveTask,
   useUpdateTask,
+  visibleFields,
   type TaskFormValues,
 } from '@/entities/task'
-import { taskQueries, useCanEdit, type ProjectBoard, type Task } from '@/shared/api'
+import { taskQueries, useCanEdit, type ProjectBoard, type Task, type TaskField } from '@/shared/api'
 import { positionAt, byPosition } from '@/shared/lib/ordering'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { useSaveState } from '@/shared/lib/use-save-state'
@@ -36,6 +40,7 @@ import { useAppForm } from '@/shared/ui/form'
 import { OptionSelect } from '@/shared/ui/option-select'
 import { SaveStatus } from '@/shared/ui/save-status'
 
+import { SidebarDialog } from './sidebar-dialog'
 import { SprintSelect } from './sprint-select'
 import { TaskComments } from './task-comments'
 import { TaskCommits } from './task-commits'
@@ -79,6 +84,10 @@ export const TaskEditor = ({
   const moveTask = useMoveTask(projectId, report.failure)
   const { state: saveState, track } = useSaveState()
   const [sprintId, setSprintId] = useState(task.sprint_id)
+  const [hiddenFields, setHiddenFields] = useState(task.hidden_fields)
+  const { data: documents = [] } = useQuery(taskQueries.documents(projectId, task.id))
+  const { data: mockups = [] } = useQuery(taskQueries.mockups(projectId, task.id))
+  const { data: commits = [] } = useQuery(taskQueries.commits(projectId, task.id))
   const [initialValues] = useState(() => taskFormValues(task))
   const savedValues = useRef(initialValues)
   const isDeleted = useRef(false)
@@ -112,6 +121,15 @@ export const TaskEditor = ({
     },
   })
 
+  const values = useStore(form.store, (state) => state.values)
+  const filled: TaskField[] = [
+    ...filledFields(values),
+    ...(documents.length > 0 ? ['docs' as const] : []),
+    ...(mockups.length > 0 ? ['mockups' as const] : []),
+    ...(commits.length > 0 ? ['commits' as const] : []),
+  ]
+  const visible = visibleFields(hiddenFields, filled)
+
   const flush = useEffectEvent(() => void form.handleSubmit())
   useEffect(() => () => flush(), [])
 
@@ -129,6 +147,11 @@ export const TaskEditor = ({
   const changeSprint = (next: string | null) => {
     setSprintId(next)
     void save({ sprint_id: next })
+  }
+
+  const changeFields = (next: TaskField[]) => {
+    setHiddenFields(next)
+    void save({ hidden_fields: next })
   }
 
   const changeColumn = (columnId: string | null) => {
@@ -219,7 +242,13 @@ export const TaskEditor = ({
                     .map(({ id, name }) => ({ value: id, label: name }))}
                 />
               </Field>
-              <TaskDetailsFields form={form} fields="details" features={features} members={members}>
+              <TaskDetailsFields
+                form={form}
+                fields="details"
+                features={features}
+                members={members}
+                visible={visible}
+              >
                 <SprintSelect
                   projectId={projectId}
                   currentSprintId={task.sprint_id}
@@ -228,6 +257,19 @@ export const TaskEditor = ({
                 />
               </TaskDetailsFields>
             </fieldset>
+            {visible.includes('mockups') && (
+              <SidebarDialog title="Mockups" count={mockups.length}>
+                <TaskMockups projectId={projectId} taskId={task.id} onError={report.failure} />
+              </SidebarDialog>
+            )}
+            {visible.includes('commits') && (
+              <SidebarDialog title="Commits" count={commits.length}>
+                <TaskCommits projectId={projectId} task={task} />
+              </SidebarDialog>
+            )}
+            {canEdit && (
+              <TaskFieldsMenu hidden={hiddenFields} filled={filled} onChange={changeFields} />
+            )}
             {canEdit && (
               <div className="col-span-full mt-3 grid gap-[0.45rem]">
                 {sprintId !== null && (
@@ -247,6 +289,13 @@ export const TaskEditor = ({
             </p>
           </>
         }
+        requirements={
+          visible.includes('requirements') ? (
+            <fieldset disabled={!canEdit} className="contents">
+              <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
+            </fieldset>
+          ) : undefined
+        }
       >
         <fieldset disabled={!canEdit} className="contents">
           <TaskSection title="Description">
@@ -254,19 +303,12 @@ export const TaskEditor = ({
               {(field) => <field.TextareaField aria-label="Description" rows={4} />}
             </form.AppField>
           </TaskSection>
-          <TaskSection title="Spec">
-            <TaskSpecFields form={form} fields="spec" isReadOnly={!canEdit} />
-          </TaskSection>
         </fieldset>
-        <TaskSection title="Docs">
-          <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
-        </TaskSection>
-        <TaskSection title="Mockups">
-          <TaskMockups projectId={projectId} taskId={task.id} onError={report.failure} />
-        </TaskSection>
-        <TaskSection title="Commits">
-          <TaskCommits projectId={projectId} task={task} />
-        </TaskSection>
+        {visible.includes('docs') && (
+          <TaskSection title="Docs">
+            <TaskDocuments projectId={projectId} taskId={task.id} onError={report.failure} />
+          </TaskSection>
+        )}
         <TaskSection title="Comments">
           <TaskComments
             projectId={projectId}

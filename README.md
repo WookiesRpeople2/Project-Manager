@@ -121,6 +121,7 @@ The OAuth endpoints that clients discover automatically:
 - **Story points** — estimate a task from 0 to 100
 - **Specs** — goal, acceptance criteria checklist, Markdown details per task
 - **Comments** — discuss a task in Markdown; authors and project owners can delete
+- **Ticket fields** — choose which optional fields (requirements, mockups, commits…) a ticket shows
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link `TASK-123` / `#123`
 - **Documents** — write Markdown pages in a block editor (type `/`); store PDFs and files; pin and preview in-app

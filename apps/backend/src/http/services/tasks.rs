@@ -220,6 +220,7 @@ impl TaskRepository for DatabaseConnection {
             position: Set(position),
             priority: Set(body.priority.unwrap_or(TaskPriority::Medium)),
             story_points: Set(body.story_points),
+            hidden_fields: Set(body.hidden_fields.unwrap_or_default()),
             ..Default::default()
         }
         .insert(self)
@@ -260,6 +261,9 @@ impl TaskRepository for DatabaseConnection {
         }
         if let Some(story_points) = body.story_points {
             task.story_points = Set(story_points);
+        }
+        if let Some(hidden_fields) = body.hidden_fields {
+            task.hidden_fields = Set(hidden_fields);
         }
         if let Some(spec) = body.spec {
             task.spec = Set(spec);

@@ -5296,6 +5296,16 @@
               "format": "uuid"
             }
           },
+          "hidden_fields": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "priority": {
             "oneOf": [
               {
@@ -7192,6 +7202,7 @@
           "position",
           "priority",
           "story_points",
+          "hidden_fields",
           "task_number",
           "created_at",
           "updated_at",
@@ -7222,6 +7233,9 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "hidden_fields": {
+            "$ref": "#/components/schemas/TaskFields"
           },
           "id": {
             "type": "string",
@@ -7325,6 +7339,23 @@
             "type": "string",
             "format": "uuid"
           }
+        }
+      },
+      "TaskField": {
+        "type": "string",
+        "enum": [
+          "features",
+          "story_points",
+          "requirements",
+          "docs",
+          "mockups",
+          "commits"
+        ]
+      },
+      "TaskFields": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TaskField"
         }
       },
       "TaskMockup": {
@@ -7727,6 +7758,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "hidden_fields": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "priority": {
             "oneOf": [

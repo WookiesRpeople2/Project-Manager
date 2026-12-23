@@ -114,10 +114,17 @@ async fn watchers_hear_about_every_change_but_their_own() {
         "still held back while the task is changing, and Ana no longer watches"
     );
 
+    let (_, hidden) = patch(owner, json!({ "hidden_fields": ["mockups"] })).await;
+    assert_eq!(hidden["hidden_fields"], json!(["mockups"]));
+    assert_eq!(
+        patch(owner, json!({ "hidden_fields": ["title"] })).await.0,
+        400
+    );
     let (_, estimated) = patch(owner, json!({ "story_points": 5 })).await;
     assert_eq!(estimated["story_points"], 5);
     let (_, renamed) = patch(owner, json!({ "priority": "high" })).await;
     assert_eq!(renamed["story_points"], 5, "kept when not sent");
+    assert_eq!(renamed["hidden_fields"], json!(["mockups"]));
     assert_eq!(patch(owner, json!({ "story_points": 101 })).await.0, 400);
     let (_, cleared) = patch(owner, json!({ "story_points": null })).await;
     assert_eq!(cleared["story_points"], Value::Null);

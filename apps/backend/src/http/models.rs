@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::http::entities;
 use crate::http::vocabulary::{
     DiscordTargetKind, DocumentKind, MemberRole, MockupKind, RepoKind, RoadmapStatus, SprintStatus,
-    TaskPriority,
+    TaskField, TaskPriority,
 };
 pub fn nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
@@ -103,6 +103,11 @@ pub struct SpecCriterion {
     pub done: bool,
 }
 
+#[derive(
+    Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema, FromJsonQueryResult,
+)]
+pub struct TaskFields(pub Vec<TaskField>);
+
 #[derive(Debug, Clone, Serialize, FromQueryResult, ToSchema)]
 pub struct Feature {
     pub id: Uuid,
@@ -129,6 +134,7 @@ pub struct Task {
     pub priority: TaskPriority,
     #[schema(required = true)]
     pub story_points: Option<i32>,
+    pub hidden_fields: TaskFields,
     pub task_number: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -398,6 +404,7 @@ pub struct CreateTaskRequest {
     pub priority: Option<TaskPriority>,
     #[schema(minimum = 0, maximum = 100)]
     pub story_points: Option<i32>,
+    pub hidden_fields: Option<TaskFields>,
     pub feature_ids: Option<Vec<Uuid>>,
     pub assignee_id: Option<Uuid>,
     pub sprint_id: Option<Uuid>,
@@ -411,6 +418,7 @@ pub struct UpdateTaskRequest {
     #[serde(default, deserialize_with = "nullable")]
     #[schema(minimum = 0, maximum = 100)]
     pub story_points: Option<Option<i32>>,
+    pub hidden_fields: Option<TaskFields>,
     pub spec: Option<TaskSpec>,
     pub column_id: Option<Uuid>,
     pub feature_ids: Option<Vec<Uuid>>,
@@ -805,6 +813,7 @@ impl From<entities::tasks::Model> for Task {
             position: row.position,
             priority: row.priority,
             story_points: row.story_points,
+            hidden_fields: row.hidden_fields,
             task_number: row.task_number,
             created_at: row.created_at,
             updated_at: row.updated_at,

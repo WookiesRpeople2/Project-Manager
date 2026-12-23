@@ -1,22 +1,30 @@
+import { useStore } from '@tanstack/react-form'
 import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import {
   emptyTaskForm,
+  filledFields,
   isEmptySpec,
+  OPTIONAL_FIELDS,
   TaskDetailsFields,
+  TaskFieldsMenu,
   TaskLayout,
   TaskSection,
   TaskSpecFields,
   taskTitleSchema,
   upsertTask,
   useUpdateTask,
+  visibleFields,
 } from '@/entities/task'
-import { $api, type Feature, type ProjectMember, type Task } from '@/shared/api'
+import { $api, type Feature, type ProjectMember, type Task, type TaskField } from '@/shared/api'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
 import { useAppForm } from '@/shared/ui/form'
+
+const AFTER_CREATION = new Set<TaskField>(['docs', 'mockups', 'commits'])
 
 interface Props {
   projectId: string
@@ -42,6 +50,10 @@ export const CreateTaskDialog = ({
   const create = $api.useMutation('post', '/api/projects/{project_id}/tasks')
   const updateTask = useUpdateTask(projectId)
 
+  const [hiddenFields, setHiddenFields] = useState<TaskField[]>(() =>
+    OPTIONAL_FIELDS.map(({ value }) => value),
+  )
+
   const form = useAppForm({
     defaultValues: emptyTaskForm,
     onSubmit: async ({ value: { title, details, spec } }) => {
@@ -54,7 +66,13 @@ export const CreateTaskDialog = ({
       try {
         const task = await create.mutateAsync({
           params: { path: { project_id: projectId } },
-          body: { title: title.trim(), column_id: columnId, sprint_id: sprintId, ...details },
+          body: {
+            title: title.trim(),
+            column_id: columnId,
+            sprint_id: sprintId,
+            hidden_fields: hiddenFields,
+            ...details,
+          },
         })
         upsertTask(queryClient, projectId, task)
         onCreated(isEmptySpec(spec) ? task : await updateTask(task.id, { spec }))
@@ -63,6 +81,12 @@ export const CreateTaskDialog = ({
       }
     },
   })
+
+  const filled = filledFields(useStore(form.store, (state) => state.values))
+  const visible = visibleFields(hiddenFields, filled)
+  const later = OPTIONAL_FIELDS.filter(
+    ({ value }) => AFTER_CREATION.has(value) && visible.includes(value),
+  ).map(({ label }) => label)
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -89,12 +113,30 @@ export const CreateTaskDialog = ({
             <FeedbackMessage feedback={feedback} className="mx-5 mt-3" />
             <TaskLayout
               sidebar={
-                <TaskDetailsFields
-                  form={form}
-                  fields="details"
-                  features={features}
-                  members={members}
-                />
+                <>
+                  <TaskDetailsFields
+                    form={form}
+                    fields="details"
+                    features={features}
+                    members={members}
+                    visible={visible}
+                  />
+                  <TaskFieldsMenu
+                    hidden={hiddenFields}
+                    filled={filled}
+                    onChange={setHiddenFields}
+                  />
+                  {later.length > 0 && (
+                    <p className="col-span-full text-sm text-muted-foreground">
+                      Ready to fill in once the task is created: {later.join(', ')}.
+                    </p>
+                  )}
+                </>
+              }
+              requirements={
+                visible.includes('requirements') ? (
+                  <TaskSpecFields form={form} fields="spec" />
+                ) : undefined
               }
             >
               <TaskSection title="Description">
@@ -107,9 +149,6 @@ export const CreateTaskDialog = ({
                     />
                   )}
                 </form.AppField>
-              </TaskSection>
-              <TaskSection title="Spec">
-                <TaskSpecFields form={form} fields="spec" />
               </TaskSection>
             </TaskLayout>
             <footer className="flex justify-end gap-2 border-t border-border px-5 py-3">

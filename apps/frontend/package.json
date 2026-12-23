@@ -12,7 +12,7 @@
     "lint:fix": "oxlint --fix",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "test": "node --test \"oxlint-plugin/**/*.test.ts\""
+    "test": "node --test \"{oxlint-plugin,src}/**/*.test.ts\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

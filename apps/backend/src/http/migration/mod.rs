@@ -65,6 +65,7 @@ mod m20261220_000001_task_comments;
 mod m20261220_000002_viewer_role;
 mod m20261220_000003_task_watchers;
 mod m20261223_000002_story_points;
+mod m20261223_000003_hidden_task_fields;
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr};
 use sea_orm_migration::{MigrationTrait, MigratorTrait};
@@ -105,6 +106,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261220_000002_viewer_role::Migration),
             Box::new(m20261220_000003_task_watchers::Migration),
             Box::new(m20261223_000002_story_points::Migration),
+            Box::new(m20261223_000003_hidden_task_fields::Migration),
         ]
     }
 }
