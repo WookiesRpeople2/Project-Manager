@@ -91,5 +91,3 @@ export const buildGantt = (sprints: readonly SprintDetail[]): Gantt | null => {
     today: today >= min && today <= max ? offset(today) : null,
   }
 }
-
-export const isDated = (sprint: SprintDetail): boolean => datedRange(sprint).length > 0

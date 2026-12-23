@@ -37,6 +37,7 @@ impl TaskRepository for TaskRepositoryFixture {
             task_number: 1,
             created_at: now,
             updated_at: now,
+            column_entered_at: now,
         })
     }
 

@@ -132,6 +132,7 @@ pub struct Task {
     pub task_number: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub column_entered_at: DateTime<Utc>,
     #[sea_orm(skip)]
     pub feature_ids: Vec<Uuid>,
 }
@@ -808,6 +809,7 @@ impl From<entities::tasks::Model> for Task {
             task_number: row.task_number,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            column_entered_at: row.column_entered_at,
             feature_ids: Vec::new(),
         }
     }

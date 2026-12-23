@@ -27,7 +27,7 @@ export const SprintGantt = ({ sprints }: Props) => {
   if (gantt === null) {
     return (
       <p className="p-5 text-muted-foreground">
-        No sprint dates to chart yet. Set start and end dates on your sprints, then generate again.
+        No sprint dates to chart yet. Set start and end dates on your sprints to see them here.
       </p>
     )
   }
