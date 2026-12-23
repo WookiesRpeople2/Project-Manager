@@ -23,6 +23,7 @@ import { Route as AuthedProjectsProjectIdDocumentsRouteImport } from './routes/_
 import { Route as AuthedProjectsProjectIdIntegrationsRouteImport } from './routes/_authed.projects.$projectId.integrations'
 import { Route as AuthedProjectsProjectIdRoadmapRouteImport } from './routes/_authed.projects.$projectId.roadmap'
 import { Route as AuthedProjectsProjectIdSettingsRouteImport } from './routes/_authed.projects.$projectId.settings'
+import { Route as AuthedProjectsProjectIdStatsRouteImport } from './routes/_authed.projects.$projectId.stats'
 import { Route as AuthedProjectsProjectIdSprintsIndexRouteImport } from './routes/_authed.projects.$projectId.sprints.index'
 import { Route as AuthedProjectsProjectIdTasksTaskIdRouteImport } from './routes/_authed.projects.$projectId.tasks.$taskId'
 import { Route as AuthedProjectsProjectIdSprintsSprintIdTasksRouteImport } from './routes/_authed.projects.$projectId.sprints.$sprintId.tasks'
@@ -100,6 +101,12 @@ const AuthedProjectsProjectIdSettingsRoute =
     path: '/projects/$projectId/settings',
     getParentRoute: () => AuthedRoute,
   } as any)
+const AuthedProjectsProjectIdStatsRoute =
+  AuthedProjectsProjectIdStatsRouteImport.update({
+    id: '/projects/$projectId/stats',
+    path: '/projects/$projectId/stats',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedProjectsProjectIdSprintsIndexRoute =
   AuthedProjectsProjectIdSprintsIndexRouteImport.update({
     id: '/projects/$projectId/sprints/',
@@ -131,6 +138,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/integrations': typeof AuthedProjectsProjectIdIntegrationsRoute
   '/projects/$projectId/roadmap': typeof AuthedProjectsProjectIdRoadmapRoute
   '/projects/$projectId/settings': typeof AuthedProjectsProjectIdSettingsRoute
+  '/projects/$projectId/stats': typeof AuthedProjectsProjectIdStatsRoute
   '/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/projects/$projectId/tasks/$taskId': typeof AuthedProjectsProjectIdTasksTaskIdRoute
   '/projects/$projectId/sprints/': typeof AuthedProjectsProjectIdSprintsIndexRoute
@@ -148,6 +156,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/integrations': typeof AuthedProjectsProjectIdIntegrationsRoute
   '/projects/$projectId/roadmap': typeof AuthedProjectsProjectIdRoadmapRoute
   '/projects/$projectId/settings': typeof AuthedProjectsProjectIdSettingsRoute
+  '/projects/$projectId/stats': typeof AuthedProjectsProjectIdStatsRoute
   '/projects/$projectId': typeof AuthedProjectsProjectIdIndexRoute
   '/projects/$projectId/tasks/$taskId': typeof AuthedProjectsProjectIdTasksTaskIdRoute
   '/projects/$projectId/sprints': typeof AuthedProjectsProjectIdSprintsIndexRoute
@@ -168,6 +177,7 @@ export interface FileRoutesById {
   '/_authed/projects/$projectId/integrations': typeof AuthedProjectsProjectIdIntegrationsRoute
   '/_authed/projects/$projectId/roadmap': typeof AuthedProjectsProjectIdRoadmapRoute
   '/_authed/projects/$projectId/settings': typeof AuthedProjectsProjectIdSettingsRoute
+  '/_authed/projects/$projectId/stats': typeof AuthedProjectsProjectIdStatsRoute
   '/_authed/projects/$projectId/': typeof AuthedProjectsProjectIdIndexRoute
   '/_authed/projects/$projectId/tasks/$taskId': typeof AuthedProjectsProjectIdTasksTaskIdRoute
   '/_authed/projects/$projectId/sprints/': typeof AuthedProjectsProjectIdSprintsIndexRoute
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/integrations'
     | '/projects/$projectId/roadmap'
     | '/projects/$projectId/settings'
+    | '/projects/$projectId/stats'
     | '/projects/$projectId/'
     | '/projects/$projectId/tasks/$taskId'
     | '/projects/$projectId/sprints/'
@@ -204,6 +215,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/integrations'
     | '/projects/$projectId/roadmap'
     | '/projects/$projectId/settings'
+    | '/projects/$projectId/stats'
     | '/projects/$projectId'
     | '/projects/$projectId/tasks/$taskId'
     | '/projects/$projectId/sprints'
@@ -223,6 +235,7 @@ export interface FileRouteTypes {
     | '/_authed/projects/$projectId/integrations'
     | '/_authed/projects/$projectId/roadmap'
     | '/_authed/projects/$projectId/settings'
+    | '/_authed/projects/$projectId/stats'
     | '/_authed/projects/$projectId/'
     | '/_authed/projects/$projectId/tasks/$taskId'
     | '/_authed/projects/$projectId/sprints/'
@@ -337,6 +350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedProjectsProjectIdSettingsRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/projects/$projectId/stats': {
+      id: '/_authed/projects/$projectId/stats'
+      path: '/projects/$projectId/stats'
+      fullPath: '/projects/$projectId/stats'
+      preLoaderRoute: typeof AuthedProjectsProjectIdStatsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/projects/$projectId/sprints/': {
       id: '/_authed/projects/$projectId/sprints/'
       path: '/projects/$projectId/sprints'
@@ -368,6 +388,7 @@ interface AuthedRouteChildren {
   AuthedProjectsProjectIdIntegrationsRoute: typeof AuthedProjectsProjectIdIntegrationsRoute
   AuthedProjectsProjectIdRoadmapRoute: typeof AuthedProjectsProjectIdRoadmapRoute
   AuthedProjectsProjectIdSettingsRoute: typeof AuthedProjectsProjectIdSettingsRoute
+  AuthedProjectsProjectIdStatsRoute: typeof AuthedProjectsProjectIdStatsRoute
   AuthedProjectsProjectIdIndexRoute: typeof AuthedProjectsProjectIdIndexRoute
   AuthedProjectsProjectIdTasksTaskIdRoute: typeof AuthedProjectsProjectIdTasksTaskIdRoute
   AuthedProjectsProjectIdSprintsIndexRoute: typeof AuthedProjectsProjectIdSprintsIndexRoute
@@ -382,6 +403,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
     AuthedProjectsProjectIdIntegrationsRoute,
   AuthedProjectsProjectIdRoadmapRoute: AuthedProjectsProjectIdRoadmapRoute,
   AuthedProjectsProjectIdSettingsRoute: AuthedProjectsProjectIdSettingsRoute,
+  AuthedProjectsProjectIdStatsRoute: AuthedProjectsProjectIdStatsRoute,
   AuthedProjectsProjectIdIndexRoute: AuthedProjectsProjectIdIndexRoute,
   AuthedProjectsProjectIdTasksTaskIdRoute:
     AuthedProjectsProjectIdTasksTaskIdRoute,

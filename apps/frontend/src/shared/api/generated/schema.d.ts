@@ -1688,6 +1688,8 @@ export interface components {
         Task: {
             /** Format: uuid */
             assignee_id: string | null;
+            /** Format: date-time */
+            column_entered_at: string;
             /** Format: uuid */
             column_id: string;
             /** Format: date-time */

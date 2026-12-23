@@ -3,18 +3,12 @@ import { getRouteApi } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { projectQueries, sprintQueries, useCanEdit } from '@/shared/api'
-import { downloadBlob } from '@/shared/lib/download-blob'
-import { pluralize } from '@/shared/lib/pluralize'
 import { useFeedback } from '@/shared/lib/use-feedback'
 import { Button } from '@/shared/ui/button'
 import { FeedbackMessage } from '@/shared/ui/feedback-message'
-import { Panel } from '@/shared/ui/panel'
 
-import { buildGantt, isDated } from '../model/gantt'
-import { ganttImage } from '../model/gantt-image'
 import { CreateMilestoneForm } from './create-milestone-form'
 import { MilestoneBoard } from './milestone-board'
-import { SprintGantt } from './sprint-gantt'
 
 const route = getRouteApi('/_authed/projects/$projectId/roadmap')
 
@@ -27,26 +21,6 @@ export const RoadmapPage = () => {
   const canEdit = useCanEdit(projectId)
   const [isCreating, setIsCreating] = useState(false)
   const [animateCreateForm, setAnimateCreateForm] = useState(false)
-  const [isGanttShown, setIsGanttShown] = useState(false)
-
-  const generateGantt = () => {
-    const count = sprints.filter(isDated).length
-    setIsGanttShown(true)
-    report.success(
-      count > 0 ? `Gantt built from ${pluralize(count, 'sprint')}` : 'No dated sprints found',
-    )
-  }
-
-  const exportGantt = async () => {
-    const gantt = buildGantt(sprints)
-    if (gantt === null) return
-    report.clear()
-    try {
-      downloadBlob(await ganttImage(gantt), `${board.project.slug}-gantt.png`)
-    } catch (error) {
-      report.failure(error)
-    }
-  }
 
   return (
     <div className="flex flex-1 flex-col">
@@ -60,12 +34,10 @@ export const RoadmapPage = () => {
               Product roadmap
             </h1>
             <p className="max-w-[42rem] text-muted-foreground">
-              Plan milestones, themes, and delivery windows. Drag cards between columns, or generate
-              a Gantt chart from sprint dates.
+              Plan milestones, themes, and delivery windows. Drag cards between columns.
             </p>
           </div>
           <div className="relative z-1 flex flex-wrap gap-[0.6rem] max-[800px]:*:flex-1">
-            <Button onClick={generateGantt}>Generate Gantt</Button>
             {canEdit && (
               <Button
                 variant="outline"
@@ -100,29 +72,6 @@ export const RoadmapPage = () => {
               onClose={() => setIsCreating(false)}
             />
           </div>
-        )}
-        {isGanttShown && (
-          <Panel>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="mb-[0.2rem]">Sprint Gantt</h2>
-                <p className="text-muted-foreground">Built from sprint start and end dates</p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  disabled={!sprints.some(isDated)}
-                  onClick={() => void exportGantt()}
-                >
-                  Export PNG
-                </Button>
-                <Button variant="outline" onClick={() => setIsGanttShown(false)}>
-                  Hide
-                </Button>
-              </div>
-            </div>
-            <SprintGantt sprints={sprints} />
-          </Panel>
         )}
         <MilestoneBoard projectId={projectId} items={items} sprints={sprints} report={report} />
       </main>

@@ -7206,6 +7206,7 @@
           "task_number",
           "created_at",
           "updated_at",
+          "column_entered_at",
           "feature_ids"
         ],
         "properties": {
@@ -7215,6 +7216,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "column_entered_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "column_id": {
             "type": "string",
