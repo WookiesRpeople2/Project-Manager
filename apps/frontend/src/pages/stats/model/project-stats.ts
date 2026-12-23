@@ -24,6 +24,15 @@ export interface ProjectStats {
   people: Progress[]
 }
 
+export type StatsTask = Pick<
+  Task,
+  'column_id' | 'column_entered_at' | 'assignee_id' | 'sprint_id' | 'feature_ids'
+>
+
+type StatsBoard = Pick<ProjectBoard, 'columns' | 'features' | 'members'> & {
+  tasks: readonly StatsTask[]
+}
+
 const startOfWeek = (date: Date, weeksAgo = 0): Date =>
   new Date(
     date.getFullYear(),
@@ -36,16 +45,20 @@ const sprintStart = ({ starts_on, created_at }: SprintDetail): string => starts_
 const hasTasks = ({ total }: Progress): boolean => total > 0
 
 export const buildStats = (
-  { columns, tasks, features, members }: ProjectBoard,
+  { columns, tasks, features, members }: StatsBoard,
   sprints: readonly SprintDetail[],
   now = new Date(),
 ): ProjectStats => {
   const ordered = columns.toSorted((a, b) => a.position - b.position)
   const doneColumn = ordered.at(-1)?.id
-  const isDone = (task: Task) => task.column_id === doneColumn
+  const isDone = (task: StatsTask) => task.column_id === doneColumn
   const done = tasks.filter(isDone)
   const open = tasks.filter((task) => !isDone(task))
-  const progress = (id: string, label: string, belongs: (task: Task) => boolean): Progress => ({
+  const progress = (
+    id: string,
+    label: string,
+    belongs: (task: StatsTask) => boolean,
+  ): Progress => ({
     id,
     label,
     value: done.filter(belongs).length,

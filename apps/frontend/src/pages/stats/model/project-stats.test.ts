@@ -1,40 +1,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import type { ProjectBoard, SprintDetail, Task } from '@/shared/api'
+import type { SprintDetail } from '@/shared/api'
 
-import { buildStats, percent } from './project-stats.ts'
+import { buildStats, percent, type StatsTask } from './project-stats.ts'
 
 const NOW = new Date(2026, 11, 23, 12)
 
-const task = (column: string, enteredAt: Date, rest: Partial<Task> = {}): Task => ({
-  id: crypto.randomUUID(),
-  project_id: 'p',
+const task = (column: string, enteredAt: Date, rest: Partial<StatsTask> = {}): StatsTask => ({
   column_id: column,
+  column_entered_at: enteredAt.toISOString(),
   assignee_id: null,
   sprint_id: null,
-  title: '',
-  description: '',
-  spec: { goal: '', criteria: [], details: '' },
-  position: 0,
-  priority: 'medium',
-  task_number: 1,
-  created_at: '',
-  updated_at: '',
-  column_entered_at: enteredAt.toISOString(),
   feature_ids: [],
   ...rest,
 })
 
-const board = (tasks: Task[]): ProjectBoard => ({
-  project: { id: 'p', name: 'P', slug: 'p', created_at: '', role: 'owner' },
+const board = (tasks: StatsTask[]) => ({
   columns: [
     { id: 'done', project_id: 'p', name: 'Done', position: 2, created_at: '' },
     { id: 'todo', project_id: 'p', name: 'Todo', position: 1, created_at: '' },
   ],
   tasks,
   features: [{ id: 'f', project_id: 'p', name: 'F', description: '', color: '', created_at: '' }],
-  members: [{ user_id: 'ana', email: '', name: 'Ana', role: 'owner' }],
+  members: [{ user_id: 'ana', email: '', name: 'Ana', role: 'owner' as const }],
 })
 
 const sprint = (id: string, startsOn: string): SprintDetail => ({
