@@ -120,6 +120,7 @@ export const SprintTasksPage = () => {
           projectId={projectId}
           task={edited}
           board={board}
+          canChangeFields
           onClose={closeDialog}
           onUpdated={(task) => {
             if (task.sprint_id === sprintId) return

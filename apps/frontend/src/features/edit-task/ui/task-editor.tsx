@@ -58,6 +58,7 @@ interface Props {
   heading: ReactNode
   actions: ReactNode
   hasPageLink?: boolean
+  canChangeFields?: boolean
   onDeleted: () => void
   onUpdated?: (task: Task) => void
 }
@@ -69,6 +70,7 @@ export const TaskEditor = ({
   heading,
   actions,
   hasPageLink = false,
+  canChangeFields = false,
   onDeleted,
   onUpdated,
 }: Props) => {
@@ -270,7 +272,7 @@ export const TaskEditor = ({
                 <TaskCommits projectId={projectId} task={task} />
               </SidebarDialog>
             )}
-            {canEdit && (
+            {canEdit && canChangeFields && (
               <TaskFieldsMenu hidden={hiddenFields} filled={filled} onChange={changeFields} />
             )}
             {canEdit && (
