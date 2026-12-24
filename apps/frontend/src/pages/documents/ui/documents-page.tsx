@@ -58,7 +58,7 @@ export const DocumentsPage = () => {
         className={cn(
           'mx-auto grid w-full flex-1 items-stretch',
           isFullscreen
-            ? 'fixed inset-0 z-40 grid-cols-1 overflow-y-auto bg-background'
+            ? 'fixed inset-0 z-40 grid-cols-1 overflow-y-auto bg-card'
             : 'max-w-[1480px] grid-cols-[300px_minmax(0,1fr)] gap-4 px-[1.35rem] py-4 max-[800px]:grid-cols-1',
         )}
       >
