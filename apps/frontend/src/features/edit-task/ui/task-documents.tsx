@@ -4,13 +4,11 @@ import { ChevronDownIcon } from 'lucide-react'
 import { useId } from 'react'
 
 import { $api, documentQueries, taskQueries, useCanEdit } from '@/shared/api'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/shared/ui/dropdown-menu'
 import { Field, FieldLabel } from '@/shared/ui/field'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+
+import { documentTree, folderPaths } from '../model/document-tree'
+import { DocumentPicker } from './document-picker'
 
 interface Props {
   projectId: string
@@ -25,6 +23,7 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
   const linkedQuery = taskQueries.documents(projectId, taskId)
   const { data: linked = [] } = useQuery(linkedQuery)
   const { data: all = [], isSuccess } = useQuery(documentQueries.all(projectId))
+  const { data: folders = [] } = useQuery(documentQueries.folders(projectId))
   const refresh = { onSuccess: () => queryClient.invalidateQueries(linkedQuery), onError }
   const link = $api.useMutation(
     'post',
@@ -38,6 +37,7 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
   )
   const path = { project_id: projectId, task_id: taskId }
   const linkedIds = new Set(linked.map((document) => document.id))
+  const paths = folderPaths(documentTree(folders, all))
 
   const toggle = (documentId: string, isLinked: boolean) =>
     isLinked
@@ -49,8 +49,8 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
       <FieldLabel id={`${id}-label`} htmlFor={id}>
         Docs
       </FieldLabel>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      <Popover>
+        <PopoverTrigger
           id={id}
           aria-labelledby={`${id}-label ${id}`}
           disabled={!canEdit || all.length === 0}
@@ -58,20 +58,16 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
         >
           {linked.length === 0 ? 'None' : `${linked.length} linked`}
           <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="max-w-72">
-          {all.map((document) => (
-            <DropdownMenuCheckboxItem
-              key={document.id}
-              checked={linkedIds.has(document.id)}
-              onCheckedChange={(isLinked) => toggle(document.id, isLinked)}
-            >
-              <span className="min-w-0 truncate">{document.name}</span>
-              <small className="font-normal text-muted-foreground">{document.kind}</small>
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </PopoverTrigger>
+        <PopoverContent aria-label="Link docs">
+          <DocumentPicker
+            folders={folders}
+            documents={all}
+            linkedIds={linkedIds}
+            onToggle={toggle}
+          />
+        </PopoverContent>
+      </Popover>
       {isSuccess && all.length === 0 && (
         <p className="text-sm font-normal">
           No documents yet. Create one in{' '}
@@ -98,6 +94,11 @@ export const TaskDocuments = ({ projectId, taskId, onError }: Props) => {
               >
                 {document.name}
               </Link>
+              {paths.get(document.id) && (
+                <small className="block truncate" title={paths.get(document.id)}>
+                  {paths.get(document.id)}
+                </small>
+              )}
             </li>
           ))}
         </ul>
