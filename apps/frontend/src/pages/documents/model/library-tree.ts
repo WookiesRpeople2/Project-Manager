@@ -106,6 +106,34 @@ export const libraryTree = (
   return { paths, byPath, byDocumentId }
 }
 
+export const libraryEntry = ({ byPath }: LibraryTree, path: string): LibraryEntry | undefined =>
+  byPath.get(path) ?? byPath.get(`${path}/`)
+
+interface SortablePath {
+  segments: readonly string[]
+  isDirectory: boolean
+}
+
+export const compareLibraryPaths = (
+  { byPath }: LibraryTree,
+  left: SortablePath,
+  right: SortablePath,
+): number => {
+  const depth = left.segments.findIndex((segment, index) => segment !== right.segments[index])
+  if (depth === -1 || depth >= right.segments.length)
+    return left.segments.length - right.segments.length
+
+  const rank = ({ segments, isDirectory }: SortablePath) => {
+    if (isDirectory || depth < segments.length - 1) return 0
+    const entry = byPath.get(segments.join('/'))
+    return entry?.kind === 'document' && entry.pinned ? 1 : 2
+  }
+  return (
+    rank(left) - rank(right) ||
+    (left.segments[depth] ?? '').localeCompare(right.segments[depth] ?? '')
+  )
+}
+
 export const libraryParentPath = (path: string) => {
   const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
   const slash = trimmed.lastIndexOf('/')
