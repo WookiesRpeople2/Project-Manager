@@ -30,6 +30,8 @@ pub enum ProjectEvent {
     CommentCreated { comment: TaskComment },
     #[serde(rename = "comment.deleted")]
     CommentDeleted { task_id: Uuid, comment_id: Uuid },
+    #[serde(rename = "comment.updated")]
+    CommentUpdated { comment: TaskComment },
     #[serde(rename = "commit.linked")]
     CommitLinked { task_id: Uuid, commit_id: Uuid },
     #[serde(rename = "commits.synced")]

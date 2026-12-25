@@ -926,7 +926,7 @@ export interface paths {
         delete: operations["delete_comment"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["update_comment"];
         trace?: never;
     };
     "/api/projects/{project_id}/tasks/{task_id}/commits": {
@@ -1411,6 +1411,10 @@ export interface components {
             /** @enum {string} */
             type: "comment.deleted";
         } | {
+            comment: components["schemas"]["TaskComment"];
+            /** @enum {string} */
+            type: "comment.updated";
+        } | {
             /** Format: uuid */
             commit_id: string;
             /** Format: uuid */
@@ -1767,6 +1771,9 @@ export interface components {
             /** Format: double */
             position?: number | null;
         };
+        UpdateCommentRequest: {
+            body: string;
+        };
         UpdateDocumentRequest: {
             content?: string | null;
             /** Format: uuid */
@@ -1961,6 +1968,7 @@ export type TaskPriority = components['schemas']['TaskPriority'];
 export type TaskSpec = components['schemas']['TaskSpec'];
 export type TaskWatchers = components['schemas']['TaskWatchers'];
 export type UpdateColumnRequest = components['schemas']['UpdateColumnRequest'];
+export type UpdateCommentRequest = components['schemas']['UpdateCommentRequest'];
 export type UpdateDocumentRequest = components['schemas']['UpdateDocumentRequest'];
 export type UpdateFeatureRequest = components['schemas']['UpdateFeatureRequest'];
 export type UpdateFolderRequest = components['schemas']['UpdateFolderRequest'];
@@ -4785,6 +4793,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_comment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCommentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskComment"];
                 };
             };
             /** @description Error */

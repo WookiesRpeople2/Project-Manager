@@ -605,6 +605,11 @@ pub struct CreateCommentRequest {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateCommentRequest {
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct MoveTaskRequest {
     pub column_id: Uuid,
     pub position: f64,
