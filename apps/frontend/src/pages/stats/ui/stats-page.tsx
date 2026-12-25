@@ -55,7 +55,8 @@ export const StatsPage = () => {
       <div>
         <h1 className="text-[clamp(1.45rem,2.4vw,1.9rem)] tracking-[-0.03em]">Stats</h1>
         <p className="text-muted-foreground">
-          How {board.project.name} is progressing. Tasks in the last board column count as done.
+          How {board.project.name} is progressing. Tasks in the done column, or past it, count as
+          done.
         </p>
       </div>
       <FeedbackMessage feedback={feedback} />

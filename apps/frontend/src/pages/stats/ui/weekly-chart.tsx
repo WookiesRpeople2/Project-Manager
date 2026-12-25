@@ -15,7 +15,7 @@ export const WeeklyChart = ({ weeks, ...chartExport }: Props) => {
     <ChartPanel
       {...chartExport}
       title={TITLE}
-      description="By the week, starting Monday, in which a task last reached the final column"
+      description="By the week, starting Monday, in which a task last moved to the done column or past it"
       isEmpty={weeks.every(({ count }) => count === 0)}
       drawImage={async () => weeklyImage(TITLE, weeks)}
     >

@@ -117,7 +117,7 @@ The OAuth endpoints that clients discover automatically:
 ## Features
 
 - **Sign-in** — password or one-time emailed link (valid 15 minutes; needs `RESEND_API_KEY`); set or change your password on the account page
-- **Kanban** — drag tasks between columns; live sync via WebSockets
+- **Kanban** — drag tasks between columns; choose which column means done; live sync via WebSockets
 - **Story points** — estimate a task from 0 to 100
 - **Specs** — goal, acceptance criteria checklist, Markdown details per task
 - **Comments** — discuss a task in Markdown; authors can edit, authors and project owners can delete

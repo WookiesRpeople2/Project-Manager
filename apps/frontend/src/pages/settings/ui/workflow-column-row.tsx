@@ -20,8 +20,13 @@ interface Props {
   onDelete: () => void
 }
 
-const deleteLabel = (name: string, taskCount: number, isOnly: boolean): string => {
+const deleteLabel = (
+  { name, is_done }: BoardColumn,
+  taskCount: number,
+  isOnly: boolean,
+): string => {
   if (isOnly) return `Can't delete ${name}: the board needs at least one column`
+  if (is_done) return `Can't delete ${name}: choose another done column first`
   if (taskCount > 0) return `Can't delete ${name}: move its ${pluralize(taskCount, 'task')} first`
   return `Delete ${name}`
 }
@@ -52,8 +57,8 @@ export const WorkflowColumnRow = ({
 
   const isOnly = columnCount === 1
   const isLast = index === columnCount - 1
-  const canDelete = !isOnly && taskCount === 0
-  const deleteHint = deleteLabel(column.name, taskCount, isOnly)
+  const canDelete = !isOnly && !column.is_done && taskCount === 0
+  const deleteHint = deleteLabel(column, taskCount, isOnly)
 
   return (
     <li
@@ -81,7 +86,7 @@ export const WorkflowColumnRow = ({
             }
           }}
         />
-        {isLast && <Badge title="Stalled-task alerts skip this column">done</Badge>}
+        {column.is_done && <Badge title="Stalled-task alerts skip this column">done</Badge>}
         <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
           {pluralize(taskCount, 'task')}
         </span>

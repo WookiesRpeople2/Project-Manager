@@ -67,6 +67,7 @@ mod m20261220_000003_task_watchers;
 mod m20261223_000001_unlink_commits_by_number;
 mod m20261223_000002_story_points;
 mod m20261223_000003_hidden_task_fields;
+mod m20261225_000001_done_column;
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr};
 use sea_orm_migration::{MigrationTrait, MigratorTrait};
@@ -109,6 +110,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261223_000001_unlink_commits_by_number::Migration),
             Box::new(m20261223_000002_story_points::Migration),
             Box::new(m20261223_000003_hidden_task_fields::Migration),
+            Box::new(m20261225_000001_done_column::Migration),
         ]
     }
 }

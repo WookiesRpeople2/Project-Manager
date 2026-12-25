@@ -1090,6 +1090,8 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             id: string;
+            /** @description True for exactly one column per project. Tasks in it, or in a later column, are finished. */
+            is_done: boolean;
             name: string;
             /** Format: double */
             position: number;
@@ -1767,6 +1769,8 @@ export interface components {
             user_ids: string[];
         };
         UpdateColumnRequest: {
+            /** @description `true` makes this the done column instead of the current one. */
+            is_done?: boolean | null;
             name?: string | null;
             /** Format: double */
             position?: number | null;

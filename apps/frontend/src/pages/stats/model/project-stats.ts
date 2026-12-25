@@ -50,8 +50,9 @@ export const buildStats = (
   now = new Date(),
 ): ProjectStats => {
   const ordered = columns.toSorted((a, b) => a.position - b.position)
-  const doneColumn = ordered.at(-1)?.id
-  const isDone = (task: StatsTask) => task.column_id === doneColumn
+  const firstDone = ordered.findIndex(({ is_done }) => is_done)
+  const doneColumns = new Set(firstDone < 0 ? [] : ordered.slice(firstDone).map(({ id }) => id))
+  const isDone = (task: StatsTask) => doneColumns.has(task.column_id)
   const done = tasks.filter(isDone)
   const open = tasks.filter((task) => !isDone(task))
   const progress = (
