@@ -124,7 +124,7 @@ The OAuth endpoints that clients discover automatically:
 - **Ticket fields** — choose which optional fields (requirements, mockups, commits…) a ticket shows
 - **Mockups** — HTML previews, Figma/iframe embeds, image/PDF uploads
 - **Git** — connect GitHub via OAuth; link repos/local paths; sync commits; auto-link commits that mention `TASK-123`
-- **Documents** — write Markdown pages in a block editor (type `/`); store PDFs and files; pin and preview in-app
+- **Documents** — write Markdown pages in a block editor (type `/`); ` ```mermaid ` blocks show as diagrams; store PDFs and files; pin and preview in-app
 - **Watching** — watch a task to hear about its changes by email or Discord direct message; assignees watch automatically
 - **Stats** — see tasks done per week, progress by sprint and feature, open work per person, and the sprint Gantt chart; export any graph as a PNG
 - **Multi-user** — invite members by email as owners, members, or read-only viewers; shared realtime board

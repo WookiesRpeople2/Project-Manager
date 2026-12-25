@@ -37,6 +37,8 @@ import {
 import { withToken } from '@/shared/api'
 import { normalizeTaskLists } from '@/shared/lib/task-lists'
 
+import { mermaidBlocks } from './mermaid-block'
+
 export interface MarkdownEditorHandle {
   focus: () => void
   insert: (markdown: string) => void
@@ -117,6 +119,7 @@ export const CrepeEditor = ({
         })
       })
     if (initial.hasBlockMenu) editor.addFeature(blockEdit)
+    editor.editor.use(mermaidBlocks)
     let isClosed = false
     const create = async () => {
       await editor.create()

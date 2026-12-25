@@ -127,6 +127,13 @@
     border-width: 0 2px 2px 0;
     transform: rotate(45deg) translate(-0.5px, -1px);
   }
+  .mermaid-diagram {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.75rem 0;
+  }
+
   .markdown-document {
     padding: 1.5rem 1.75rem;
     overflow: auto;
@@ -178,7 +185,7 @@
     background: transparent;
   }
 
-  .markdown-document img {
+  .markdown-document img:not(.mermaid-diagram) {
     max-width: 100%;
     margin: 0.75rem 0;
     border: 1px solid var(--border);
