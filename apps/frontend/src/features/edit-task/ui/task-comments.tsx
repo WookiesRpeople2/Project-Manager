@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { z } from 'zod'
 
 import { $api, accountQueries, taskQueries, useCanEdit, type ProjectMember } from '@/shared/api'
@@ -32,6 +33,11 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
     '/api/projects/{project_id}/tasks/{task_id}/comments',
     refresh,
   )
+  const update = $api.useMutation(
+    'patch',
+    '/api/projects/{project_id}/tasks/{task_id}/comments/{comment_id}',
+    refresh,
+  )
   const remove = $api.useMutation(
     'delete',
     '/api/projects/{project_id}/tasks/{task_id}/comments/{comment_id}',
@@ -40,18 +46,7 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
   const path = { project_id: projectId, task_id: taskId }
   const isOwner = members.some(({ user_id, role }) => user_id === user.id && role === 'owner')
 
-  const form = useAppForm({
-    defaultValues: { body: '' },
-    validators: { onSubmit: commentSchema },
-    onSubmit: async ({ value, formApi }) => {
-      try {
-        await create.mutateAsync({ params: { path }, body: value })
-        formApi.reset()
-      } catch (error) {
-        onError(error)
-      }
-    },
-  })
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const removeComment = async (commentId: string) => {
     const isConfirmed = await confirm({ title: 'Delete this comment?', action: 'Delete' })
@@ -75,44 +70,132 @@ export const TaskComments = ({ projectId, taskId, members, onError }: Props) => 
                     {dateTime.format(new Date(created_at))}
                   </time>
                 </p>
-                {canEdit && (author_id === user.id || isOwner) && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    aria-label={`Delete comment by ${author_name ?? 'deleted user'}`}
-                    onClick={() => void removeComment(id)}
-                  >
-                    Delete
-                  </Button>
+                {canEdit && editingId !== id && (
+                  <div className="flex shrink-0">
+                    {author_id === user.id && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-label="Edit your comment"
+                        onClick={() => setEditingId(id)}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    {(author_id === user.id || isOwner) && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`Delete comment by ${author_name ?? 'deleted user'}`}
+                        onClick={() => void removeComment(id)}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
-              <Markdown className="border-0 bg-transparent p-0 wrap-anywhere *:first:mt-0 *:last:mb-0">
-                {body}
-              </Markdown>
+              {canEdit && editingId === id ? (
+                <CommentForm
+                  id={id}
+                  label="Edit your comment"
+                  defaultBody={body}
+                  action="Save"
+                  pendingLabel="Saving…"
+                  onSubmit={async (value) => {
+                    await update.mutateAsync({
+                      params: { path: { ...path, comment_id: id } },
+                      body: value,
+                    })
+                    setEditingId(null)
+                  }}
+                  onCancel={() => setEditingId(null)}
+                  onError={onError}
+                />
+              ) : (
+                <Markdown className="border-0 bg-transparent p-0 wrap-anywhere *:first:mt-0 *:last:mb-0">
+                  {body}
+                </Markdown>
+              )}
             </div>
           </li>
         ))}
       </ul>
       {canEdit && (
-        <form.AppForm>
-          <form.FormElement className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border-t border-border pt-4">
-            <CommentAvatar name={user.name} />
-            <form.AppField name="body">
-              {(field) => (
-                <field.TextareaField
-                  aria-label="Add a comment"
-                  rows={3}
-                  placeholder="Add a comment… Markdown works here"
-                />
-              )}
-            </form.AppField>
-            <form.SubmitButton className="col-start-2 justify-self-end" pendingLabel="Commenting…">
-              Comment
-            </form.SubmitButton>
-          </form.FormElement>
-        </form.AppForm>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-t border-border pt-4">
+          <CommentAvatar name={user.name} />
+          <CommentForm
+            id="new-comment"
+            label="Add a comment"
+            action="Comment"
+            pendingLabel="Commenting…"
+            onSubmit={(value) => create.mutateAsync({ params: { path }, body: value })}
+            onError={onError}
+          />
+        </div>
       )}
     </div>
+  )
+}
+
+interface CommentFormProps {
+  id: string
+  label: string
+  defaultBody?: string
+  action: string
+  pendingLabel: string
+  onSubmit: (value: z.infer<typeof commentSchema>) => Promise<unknown>
+  onCancel?: () => void
+  onError: (error: unknown) => void
+}
+
+const CommentForm = ({
+  id,
+  label,
+  defaultBody = '',
+  action,
+  pendingLabel,
+  onSubmit,
+  onCancel,
+  onError,
+}: CommentFormProps) => {
+  const form = useAppForm({
+    defaultValues: { body: defaultBody },
+    validators: { onSubmit: commentSchema },
+    onSubmit: async ({ value, formApi }) => {
+      try {
+        await onSubmit(value)
+        formApi.reset()
+      } catch (error) {
+        onError(error)
+      }
+    },
+  })
+
+  return (
+    <form.AppForm>
+      <form.FormElement className="grid gap-2">
+        <form.AppField name="body">
+          {(field) => (
+            <field.TextareaField
+              id={id}
+              aria-label={label}
+              rows={3}
+              placeholder="Add a comment… Markdown works here"
+              autoFocus={onCancel !== undefined}
+            />
+          )}
+        </form.AppField>
+        <div className="flex justify-end gap-2">
+          {onCancel !== undefined && (
+            <Button variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+          <form.SubmitButton pendingLabel={pendingLabel}>{action}</form.SubmitButton>
+        </div>
+      </form.FormElement>
+    </form.AppForm>
   )
 }
 

@@ -124,7 +124,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             routes::comments::list_comments,
             routes::comments::create_comment
         ))
-        .routes(routes!(routes::comments::delete_comment))
+        .routes(routes!(
+            routes::comments::update_comment,
+            routes::comments::delete_comment
+        ))
         .routes(routes!(routes::watchers::list_watchers))
         .routes(routes!(
             routes::watchers::watch_task,

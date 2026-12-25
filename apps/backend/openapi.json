@@ -4202,6 +4202,72 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "comments"
+        ],
+        "operationId": "update_comment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskComment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/projects/{project_id}/tasks/{task_id}/commits": {
@@ -6132,6 +6198,24 @@
           {
             "type": "object",
             "required": [
+              "comment",
+              "type"
+            ],
+            "properties": {
+              "comment": {
+                "$ref": "#/components/schemas/TaskComment"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "comment.updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "task_id",
               "commit_id",
               "type"
@@ -7475,6 +7559,17 @@
               "null"
             ],
             "format": "double"
+          }
+        }
+      },
+      "UpdateCommentRequest": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
           }
         }
       },

@@ -45,6 +45,7 @@ const refreshComments = (taskId: string, { queryClient, projectId }: BoardContex
 
 const HANDLERS: EventHandlers = {
   'comment.created': ({ comment }, context) => refreshComments(comment.task_id, context),
+  'comment.updated': ({ comment }, context) => refreshComments(comment.task_id, context),
   'comment.deleted': ({ task_id }, context) => refreshComments(task_id, context),
   'task.created': storeTask,
   'task.updated': storeTask,
