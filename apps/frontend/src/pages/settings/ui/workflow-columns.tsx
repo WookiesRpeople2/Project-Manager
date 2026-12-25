@@ -6,7 +6,9 @@ import { $api, projectQueries, type BoardColumn } from '@/shared/api'
 import { byPosition } from '@/shared/lib/ordering'
 import type { FeedbackReport } from '@/shared/lib/use-feedback'
 import { useConfirm } from '@/shared/ui/confirm'
+import { Field, FieldLabel } from '@/shared/ui/field'
 import { useAppForm } from '@/shared/ui/form'
+import { OptionSelect } from '@/shared/ui/option-select'
 import { Panel } from '@/shared/ui/panel'
 
 import { useReorderMotion } from '../model/use-reorder-motion'
@@ -137,6 +139,19 @@ export const WorkflowColumns = ({ projectId, report }: Props) => {
     }
   }
 
+  const markDone = async (columnId: string) => {
+    report.clear()
+    try {
+      const saved = await update.mutateAsync({ ...inColumn(columnId), body: { is_done: true } })
+      updateBoard(queryClient, projectId, (current) => ({
+        ...current,
+        columns: current.columns.map((column) => ({ ...column, is_done: column.id === saved.id })),
+      }))
+    } catch (error) {
+      report.failure(error)
+    }
+  }
+
   const deleteColumn = async (column: BoardColumn) => {
     const isConfirmed = await confirm({
       title: `Delete ${column.name}?`,
@@ -159,8 +174,7 @@ export const WorkflowColumns = ({ projectId, report }: Props) => {
         <h2 className="text-base font-semibold">Workflow</h2>
         <p className="text-sm text-muted-foreground">
           The columns tasks move through on the board, left to right. Renaming keeps every task
-          where it is. The last column counts as done, so stalled-task alerts skip it, and new
-          columns are added just before it.
+          where it is, and new columns are added just before the last one.
         </p>
       </div>
       <ol className="relative grid gap-[0.35rem]">
@@ -178,6 +192,19 @@ export const WorkflowColumns = ({ projectId, report }: Props) => {
           />
         ))}
       </ol>
+      <Field>
+        <FieldLabel htmlFor="done-column">Done column</FieldLabel>
+        <OptionSelect
+          id="done-column"
+          options={columns.map(({ id, name }) => ({ value: id, label: name }))}
+          value={columns.find(({ is_done }) => is_done)?.id ?? null}
+          onValueChange={(columnId) => columnId !== null && void markDone(columnId)}
+        />
+        <p className="text-sm font-normal">
+          Tasks in this column, and in any column after it, are finished: nobody gets stalled-task
+          alerts about them, and the stats count them as done.
+        </p>
+      </Field>
       <form.AppForm>
         <form.FormElement className="flex flex-wrap items-end gap-[0.45rem]">
           <form.AppField name="name">

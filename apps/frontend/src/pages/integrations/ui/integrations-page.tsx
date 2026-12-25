@@ -394,7 +394,7 @@ export const IntegrationsPage = () => {
               <h2 className="text-base font-semibold">Stalled task threshold</h2>
               <p className="text-sm text-muted-foreground">
                 Alert when someone else&apos;s assigned task sits in the same column too long. Tasks
-                in the last workflow column count as done and are ignored.
+                in the done column, which you choose in the settings, or past it are ignored.
               </p>
               <form.AppField name="days">
                 {(field) => (

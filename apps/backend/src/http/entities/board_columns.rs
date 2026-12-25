@@ -11,6 +11,7 @@ pub struct Model {
     #[sea_orm(column_type = "Double")]
     pub position: f64,
     pub created_at: DateTimeUtc,
+    pub is_done: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

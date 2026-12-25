@@ -73,6 +73,7 @@ impl Projects {
                 project_id: Set(project.id),
                 name: Set((*name).to_owned()),
                 position: Set(position as f64),
+                is_done: Set(position == DEFAULT_COLUMNS.len() - 1),
                 ..Default::default()
             },
         ))

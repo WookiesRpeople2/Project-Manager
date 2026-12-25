@@ -78,6 +78,8 @@ pub struct BoardColumn {
     pub project_id: Uuid,
     pub name: String,
     pub position: f64,
+    /// True for exactly one column per project. Tasks in it, or in a later column, are finished.
+    pub is_done: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -395,6 +397,8 @@ pub struct CreateColumnRequest {
 pub struct UpdateColumnRequest {
     pub name: Option<String>,
     pub position: Option<f64>,
+    /// `true` makes this the done column instead of the current one.
+    pub is_done: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -733,7 +737,7 @@ macro_rules! from_entity {
 }
 
 from_entity! {
-    BoardColumn from board_columns { id, project_id, name, position, created_at }
+    BoardColumn from board_columns { id, project_id, name, position, is_done, created_at }
     Feature from features { id, project_id, name, description, color, created_at }
     Sprint from sprints {
         id, project_id, name, goal, status, starts_on, ends_on, started_at, ended_at, created_at,

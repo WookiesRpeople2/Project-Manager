@@ -1,8 +1,9 @@
 use crate::http::ApiResult;
 use axum::extract::{Path, State};
 use sea_orm::{
-    sea_query::LockType, ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait,
-    IntoActiveModel, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
+    sea_query::{Expr, LockType},
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, IntoActiveModel, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -207,8 +208,11 @@ pub async fn update_column(
     Json(body): Json<UpdateColumnRequest>,
 ) -> ApiResult<Json<BoardColumn>> {
     require_editor(&state, project_id, user.id).await?;
-    if body.name.is_none() && body.position.is_none() {
-        return Err(AppError::BadRequest("name or position required".into()).into());
+    if body.name.is_none() && body.position.is_none() && body.is_done.is_none() {
+        return Err(AppError::BadRequest("name, position or is_done required".into()).into());
+    }
+    if body.is_done == Some(false) {
+        return Err(AppError::BadRequest("mark another column as done instead".into()).into());
     }
     if body.position.is_some_and(|position| !position.is_finite()) {
         return Err(AppError::BadRequest("position must be finite".into()).into());
@@ -229,19 +233,33 @@ pub async fn update_column(
     if let Some(position) = body.position {
         column.position = Set(position);
     }
-    let column = BoardColumn::from(column.update(&tx).await?);
+    let mut updated = Vec::new();
+    if body.is_done.is_some() {
+        updated = board_columns::Entity::update_many()
+            .col_expr(board_columns::Column::IsDone, Expr::value(false))
+            .filter(board_columns::Column::ProjectId.eq(project_id))
+            .filter(board_columns::Column::Id.ne(column_id))
+            .filter(board_columns::Column::IsDone.eq(true))
+            .exec_with_returning(&tx)
+            .await?;
+        column.is_done = Set(true);
+    }
+    let column = column.update(&tx).await?;
+    updated.push(column.clone());
     if let Some(name) = name {
         require_unique_column_name(&tx, project_id, Some(column_id), name).await?;
     }
 
     tx.commit().await?;
-    state.events.broadcast(
-        project_id,
-        ProjectEvent::ColumnUpdated {
-            column: column.clone(),
-        },
-    );
-    Ok(Json(column))
+    for column in updated {
+        state.events.broadcast(
+            project_id,
+            ProjectEvent::ColumnUpdated {
+                column: column.into(),
+            },
+        );
+    }
+    Ok(Json(column.into()))
 }
 
 #[utoipa::path(
@@ -257,7 +275,7 @@ pub async fn delete_column(
     require_editor(&state, project_id, user.id).await?;
     let tx = state.db.begin().await?;
     lock_for_column_change(&tx, project_id).await?;
-    board_columns::Entity::find_by_id(column_id)
+    let column = board_columns::Entity::find_by_id(column_id)
         .filter(board_columns::Column::ProjectId.eq(project_id))
         .lock(LockType::Update)
         .one(&tx)
@@ -281,6 +299,12 @@ pub async fn delete_column(
         .await?;
     if column_count == 1 {
         return Err(AppError::BadRequest("a board needs at least one column".into()).into());
+    }
+    if column.is_done {
+        return Err(AppError::BadRequest(
+            "mark another column as done before removing this one".into(),
+        )
+        .into());
     }
 
     board_columns::Entity::delete_by_id(column_id)

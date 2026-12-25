@@ -15,7 +15,7 @@ use project_manager::{
     },
 };
 use sea_orm::{ActiveModelTrait, DatabaseConnection, EntityTrait, Set};
-use support::{database, user};
+use support::{call, database, user};
 use uuid::Uuid;
 
 struct Fixture {
@@ -24,6 +24,8 @@ struct Fixture {
     project: Uuid,
     sprint: Uuid,
     task: Uuid,
+    column: Uuid,
+    last_column: Uuid,
     destination: Uuid,
 }
 
@@ -84,7 +86,9 @@ async fn fixture() -> Fixture {
         ..Default::default()
     };
     let doing = column("Doing", -2.0).insert(&db).await.unwrap().id;
-    column("Shipped", 1000.0).insert(&db).await.unwrap();
+    let mut shipped = column("Shipped", 1000.0);
+    shipped.is_done = Set(true);
+    let shipped = shipped.insert(&db).await.unwrap().id;
     let task = tasks::ActiveModel {
         project_id: Set(project),
         column_id: Set(doing),
@@ -103,6 +107,8 @@ async fn fixture() -> Fixture {
         project,
         sprint,
         task,
+        column: doing,
+        last_column: shipped,
         destination,
     }
 }
@@ -165,6 +171,25 @@ async fn discord_notifications_find_due_alerts_and_claim_them_once() {
     assert_eq!(task.event.column_name, "Doing");
     assert_eq!(task.event.assignee_name, "Owner");
     assert_eq!(task.destination_id, fixture.destination);
+
+    for (column, body) in [
+        (fixture.column, serde_json::json!({ "is_done": true })),
+        (
+            fixture.last_column,
+            serde_json::json!({ "is_done": true, "position": -3 }),
+        ),
+    ] {
+        let path = format!("/api/projects/{}/columns/{column}", fixture.project);
+        let (status, _) = call(&fixture.db, fixture.owner, "PATCH", &path, body).await;
+        assert_eq!(status, 200);
+        let stalled = notifications.discord_stalled_tasks().await.unwrap();
+        assert!(
+            !stalled
+                .iter()
+                .any(|stalled| stalled.event.task_id == fixture.task),
+            "a task in the done column, or in one after it, is never stalled"
+        );
+    }
 
     let key = format!("test:{}", Uuid::new_v4());
     assert!(notifications.claim("test", &key).await.unwrap());

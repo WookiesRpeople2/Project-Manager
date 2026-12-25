@@ -4899,6 +4899,7 @@
           "project_id",
           "name",
           "position",
+          "is_done",
           "created_at"
         ],
         "properties": {
@@ -4909,6 +4910,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_done": {
+            "type": "boolean",
+            "description": "True for exactly one column per project. Tasks in it, or in a later column, are finished."
           },
           "name": {
             "type": "string"
@@ -7463,6 +7468,13 @@
       "UpdateColumnRequest": {
         "type": "object",
         "properties": {
+          "is_done": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` makes this the done column instead of the current one."
+          },
           "name": {
             "type": [
               "string",

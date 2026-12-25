@@ -18,8 +18,16 @@ const task = (column: string, enteredAt: Date, rest: Partial<StatsTask> = {}): S
 
 const board = (tasks: StatsTask[]) => ({
   columns: [
-    { id: 'done', project_id: 'p', name: 'Done', position: 2, created_at: '' },
-    { id: 'todo', project_id: 'p', name: 'Todo', position: 1, created_at: '' },
+    { id: 'done', project_id: 'p', name: 'Done', position: 2, is_done: true, created_at: '' },
+    { id: 'todo', project_id: 'p', name: 'Todo', position: 1, is_done: false, created_at: '' },
+    {
+      id: 'archive',
+      project_id: 'p',
+      name: 'Archive',
+      position: 3,
+      is_done: false,
+      created_at: '',
+    },
   ],
   tasks,
   features: [{ id: 'f', project_id: 'p', name: 'F', description: '', color: '', created_at: '' }],
@@ -40,12 +48,12 @@ const sprint = (id: string, startsOn: string): SprintDetail => ({
   objectives: [],
 })
 
-void test('counts the last column as done, in the week a task reached it', () => {
+void test('counts the done column and later ones as done, in the week a task reached it', () => {
   const { overall, weeks } = buildStats(
     board([
       task('done', new Date(2026, 11, 21, 0)),
       task('done', new Date(2026, 11, 20, 23, 59)),
-      task('done', new Date(2020, 0, 1)),
+      task('archive', new Date(2020, 0, 1)),
       task('todo', new Date(2026, 11, 22)),
     ]),
     [],
