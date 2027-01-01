@@ -40,7 +40,7 @@ hex = "0.4.3"
 ring = "0.17"
 askama = "0.16.1"
 aes-gcm = "0.10.3"
-base64 = "0.22.1"
+base64 = "0.23.1"
 proc-macro2 = "1"
 syn = { version = "2", features = ["full", "visit"] }
 tower = { version = "0.5", features = ["util"] }
